@@ -1,0 +1,43 @@
+{
+  "name": "@menu-studio/engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Menu studio engine: scene schema, styles, renderer, patches, exporter, brief parser and layout planner",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "render": "tsx src/cli/render.ts",
+    "schema:export": "tsx src/cli/export-json-schema.ts",
+    "fit": "tsx src/cli/fit.ts",
+    "sweep": "tsx src/cli/sweep.ts",
+    "compose": "tsx src/cli/compose.ts",
+    "eval": "tsx src/cli/eval.ts",
+    "rules": "tsx src/cli/rules.ts",
+    "models": "tsx src/cli/models.ts",
+    "serve": "tsx src/cli/serve.ts"
+  },
+  "dependencies": {
+    "@fontsource/fraunces": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/khand": "^5.3.1",
+    "@fontsource/mukta": "^5.3.1",
+    "@fontsource/noto-sans-devanagari": "^5.3.2",
+    "@fontsource/noto-serif-devanagari": "^5.3.1",
+    "@fontsource/oswald": "^5.3.0",
+    "@fontsource/space-grotesk": "^5.3.0",
+    "@google/genai": "^3.8.0",
+    "fast-json-patch": "^3.1.2",
+    "fflate": "^0.8.4",
+    "playwright": "^1.65.2",
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/qrcode": "^1.5.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

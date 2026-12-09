@@ -1,0 +1,281 @@
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { basename, extname, join, normalize } from "node:path";
+import { zipSync } from "fflate";
+import type { Browser } from "playwright";
+import * as z from "zod";
+import { parseBrief } from "../brief/parser";
+import { STYLE_IDS, type Brief } from "../brief/schema";
+import { FORMAT_IDS, FORMATS } from "../compose/formats";
+import { launchBrowser } from "../export/export";
+import { embeddedFontCss } from "../fonts/embed";
+import { isCredentialsError, isQuotaExhausted, SIGN_IN_HELP, type StructuredModel } from "../llm/model";
+import { EditRejected } from "../patch/apply";
+import { composeFromBrief } from "../pipeline";
+import { planScene } from "../plan/planner";
+import { MenuDocument, type Scene } from "../schema";
+import { getStyle, styles } from "../styles";
+import { EditorAction, exportProject, newProject, openIssues, ProjectEditor, ProjectStore } from "../project/editor";
+import type { ProjectIssue } from "../project/project";
+import { loadMenu } from "../fixtures/load";
+import { kindOf } from "../kinds";
+
+/** Sample designs the home screen offers, one or more per kind, so the app can be tried with no AI. */
+const SAMPLES = ["spice-route", "corner-kettle", "tandoor-lane", "glow-salon", "diwali-sale", "jazz-night", "new-hours"] as const;
+
+export interface ServerOptions {
+  /** Where projects are kept. */
+  dataDir: string;
+  /** The built editor app to serve at /, if any. */
+  appDir?: string;
+  /** Reads briefs and, when asked, plans and reviews layouts. Without one, only sample projects can be made. */
+  model?: StructuredModel;
+  fixturesDir?: string;
+  browser?: Browser;
+}
+
+const CreateProject = z.object({
+  menu: MenuDocument,
+  formats: z.array(z.enum(FORMAT_IDS)).min(1),
+  style: z.enum(STYLE_IDS),
+  menuUrl: z.url().optional(),
+  accentColor: z.string().optional(),
+  /** Plan and review the layouts with the model (several requests per format) instead of the rules. */
+  ai: z.boolean().default(false),
+});
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+
+/** The editor's API: onboarding, projects, actions, fonts for the in-browser preview, and export. */
+export async function startServer(port: number, options: ServerOptions) {
+  const browser = options.browser ?? (await launchBrowser());
+  const store = new ProjectStore(options.dataDir);
+  const editors = new Map<string, ProjectEditor>();
+  const fontCache = new Map<string, string>();
+
+  const editorFor = async (id: string) => {
+    let e = editors.get(id);
+    if (!e) {
+      const project = await store.get(id).catch(() => {
+        throw new HttpError(404, `No project "${id}"`);
+      });
+      e = new ProjectEditor(browser, project, (p) => store.save(p));
+      editors.set(id, e);
+    }
+    return e;
+  };
+  const view = (e: ProjectEditor) => ({ project: e.project, issues: openIssues(e.project), canUndo: e.canUndo, canRedo: e.canRedo });
+
+  const routes: [string, RegExp, (req: IncomingMessage, m: RegExpMatchArray, res: ServerResponse) => Promise<unknown>][] = [
+    [
+      "GET",
+      /^\/api\/meta$/,
+      async () => ({
+        formats: FORMAT_IDS.map((id) => ({ id, name: FORMATS[id].name, unit: FORMATS[id].canvas.unit, role: FORMATS[id].role })),
+        styles: Object.values(styles).map((s) => ({ id: s.id, name: s.name })),
+        ai: Boolean(options.model),
+        samples: options.fixturesDir ? SAMPLES.filter((f) => existsSync(join(options.fixturesDir!, f))) : [],
+      }),
+    ],
+    [
+      "POST",
+      /^\/api\/brief$/,
+      async (req) => {
+        if (!options.model) throw new HttpError(503, "No model is set up: add GEMINI_API_KEY to engine/.env");
+        const { text } = z.object({ text: z.string().trim().min(1).max(20_000) }).parse(await body(req));
+        const result = await parseBrief(options.model, text);
+        if (!result.brief) throw new HttpError(422, "The menu could not be read. Try pasting it as plain lines of dish and price.");
+        return { brief: result.brief };
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/previews$/,
+      async (req) => {
+        // Pick a look: one format laid out and fitted in each style, by the rules (no model, under a second each).
+        const { menu, format, menuUrl } = z.object({ menu: MenuDocument, format: z.enum(FORMAT_IDS), menuUrl: z.url().optional() }).parse(await body(req));
+        const scenes: Record<string, Scene | null> = {};
+        for (const style of STYLE_IDS) {
+          const brief: Brief = { menu, formats: [format], style, styleFromOwner: true, tone: [], questions: [], assumptions: [], ...(menuUrl ? { menuUrl } : {}) };
+          scenes[style] = (await planScene({ browser, brief, format })).scene ?? null;
+        }
+        return { scenes };
+      },
+    ],
+    ["GET", /^\/api\/projects$/, async () => ({ projects: await store.list() })],
+    [
+      "POST",
+      /^\/api\/projects$/,
+      async (req) => {
+        const args = CreateProject.parse(await body(req));
+        if (args.ai && !options.model) throw new HttpError(503, "No model is set up for AI layouts");
+        const brief: Brief = { menu: args.menu, formats: args.formats, style: args.style, styleFromOwner: true, tone: [], questions: [], assumptions: [], ...(args.menuUrl ? { menuUrl: args.menuUrl } : {}), ...(args.accentColor ? { accentColor: args.accentColor } : {}) };
+        return create(brief, args.ai);
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/projects\/sample$/,
+      async (req) => {
+        const { fixture, formats, style } = z
+          .object({ fixture: z.enum(SAMPLES), formats: z.array(z.enum(FORMAT_IDS)).min(1).default(["a4-menu", "table-tent", "instagram-post"]), style: z.enum(STYLE_IDS).default("editorial-warm") })
+          .parse(await body(req));
+        if (!options.fixturesDir) throw new HttpError(404, "No sample menus here");
+        const menu = await loadMenu(join(options.fixturesDir, fixture, "menu.json"));
+        // A poster's QR code points where its call to action does; a list's to its page online.
+        const cta = Object.values(menu.blocks).find((b) => b.type === "cta" && b.url);
+        const menuUrl = kindOf(menu).layout === "poster" ? (cta && "url" in cta ? cta.url : undefined) : "https://menu.example/" + fixture;
+        return create({ menu, formats, style, styleFromOwner: true, tone: [], questions: [], assumptions: [], ...(menuUrl ? { menuUrl } : {}) }, false);
+      },
+    ],
+    ["GET", /^\/api\/projects\/([\w-]+)$/, async (_req, m) => view(await editorFor(m[1]!))],
+    [
+      "POST",
+      /^\/api\/projects\/([\w-]+)\/actions$/,
+      async (req, m) => {
+        const e = await editorFor(m[1]!);
+        const action = EditorAction.parse(await body(req));
+        const { refit, ms } = await e.apply(action);
+        return { ...view(e), refit, ms: Math.round(ms) };
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/projects\/([\w-]+)\/export\.zip$/,
+      async (_req, m, res) => {
+        const e = await editorFor(m[1]!);
+        const dir = await mkdtemp(join(tmpdir(), "menu-export-"));
+        try {
+          const results = await exportProject(browser, e.project, dir);
+          const files: Record<string, [Uint8Array, { level: 0 }]> = {};
+          for (const r of results) for (const f of r.files) files[basename(f)] = [await readFile(f), { level: 0 }];
+          const zip = zipSync(files);
+          res.writeHead(200, { "content-type": "application/zip", "content-disposition": `attachment; filename="${e.project.id}.zip"`, "content-length": zip.length });
+          res.end(zip);
+        } finally {
+          await rm(dir, { recursive: true, force: true });
+        }
+        return undefined;
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/fonts\/([\w-]+)\.css$/,
+      async (req, m, res) => {
+        const devanagari = new URL(req.url!, "http://x").searchParams.has("devanagari");
+        const key = `${m[1]}|${devanagari}`;
+        let css = fontCache.get(key);
+        if (!css) {
+          css = embeddedFontCss(getStyle(m[1]!), devanagari ? "अ" : "");
+          fontCache.set(key, css);
+        }
+        res.writeHead(200, { "content-type": "text/css", "cache-control": "public, max-age=86400" });
+        res.end(css);
+        return undefined;
+      },
+    ],
+  ];
+
+  async function create(brief: Brief, ai: boolean) {
+    const composed = await composeFromBrief({ browser, brief, model: options.model, planner: ai ? options.model : null, reviewer: ai ? options.model : null });
+    const scenes: Record<string, Scene> = {};
+    const issues: Record<string, ProjectIssue[]> = {};
+    const failed: string[] = [];
+    for (const s of composed.scenes) {
+      if (!s.scene) {
+        failed.push(s.format);
+        continue;
+      }
+      scenes[s.format] = s.scene;
+      issues[s.format] = s.issues.map((i) => ({ kind: i.kind, ...(i.nodeId ? { nodeId: i.nodeId } : {}), ...(i.itemId ? { itemId: i.itemId } : {}), detail: i.detail }));
+    }
+    if (Object.keys(scenes).length === 0) throw new HttpError(422, "No format could be laid out");
+    const project = newProject({ menu: brief.menu, style: brief.style, scenes, issues });
+    await store.save(project);
+    const e = new ProjectEditor(browser, project, (p) => store.save(p));
+    editors.set(project.id, e);
+    return { ...view(e), failed };
+  }
+
+  const server = createServer(async (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    try {
+      for (const [method, re, handler] of routes) {
+        const m = path.match(re);
+        if (m && req.method === method) {
+          const out = await handler(req, m, res);
+          if (out !== undefined) json(res, 200, out);
+          return;
+        }
+      }
+      if (path.startsWith("/api/")) throw new HttpError(404, "Not found");
+      await serveApp(res, path, options.appDir);
+    } catch (err) {
+      if (res.headersSent) return void res.end();
+      if (err instanceof HttpError) json(res, err.status, { error: err.message });
+      else if (err instanceof EditRejected) json(res, 400, { error: err.message, details: err.details });
+      else if (err instanceof z.ZodError) json(res, 400, { error: "Bad request", details: err.issues });
+      else if (isCredentialsError(err)) json(res, 401, { error: SIGN_IN_HELP });
+      else if (isQuotaExhausted(err)) json(res, 429, { error: (err as Error).message });
+      else {
+        console.error(err);
+        json(res, 500, { error: (err as Error).message });
+      }
+    }
+  });
+  // Composing with AI layouts can take minutes on the free tier.
+  server.requestTimeout = 0;
+  await new Promise<void>((resolve) => server.listen(port, resolve));
+  return {
+    server,
+    browser,
+    close: async () => {
+      await new Promise((r) => server.close(r));
+      if (!options.browser) await browser.close();
+    },
+  };
+}
+
+async function body(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > 2_000_000) throw new HttpError(413, "Request too large");
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  } catch {
+    throw new HttpError(400, "The request body is not JSON");
+  }
+}
+
+function json(res: ServerResponse, status: number, data: unknown) {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(data));
+}
+
+async function serveApp(res: ServerResponse, path: string, appDir?: string) {
+  if (!appDir || !existsSync(appDir)) {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end("The editor app is not built. Run `npm run build` in app/, or `npm run dev` there.");
+    return;
+  }
+  const safe = normalize(path).replace(/^(\.\.[/\\])+/, "");
+  let file = join(appDir, safe);
+  if (!file.startsWith(appDir) || !existsSync(file) || extname(file) === "") file = join(appDir, "index.html");
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+  res.end(await readFile(file));
+}

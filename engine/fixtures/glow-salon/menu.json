@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "id": "glow-salon",
+  "kind": "price-list",
+  "title": "Glow Hair & Skin Studio",
+  "subtitle": "Price list",
+  "currency": "INR",
+  "sectionOrder": [
+    "hair",
+    "skin",
+    "hands-feet",
+    "waxing"
+  ],
+  "sections": {
+    "hair": {
+      "name": "Hair",
+      "order": [
+        "haircut",
+        "blow-dry",
+        "hair-spa",
+        "global-colour",
+        "keratin-treatment"
+      ]
+    },
+    "skin": {
+      "name": "Skin",
+      "order": [
+        "cleanup",
+        "classic-facial",
+        "de-tan-pack",
+        "hydra-facial"
+      ]
+    },
+    "hands-feet": {
+      "name": "Hands & feet",
+      "order": [
+        "manicure",
+        "pedicure",
+        "gel-polish",
+        "nail-art-per-nail"
+      ]
+    },
+    "waxing": {
+      "name": "Waxing",
+      "order": [
+        "full-arms",
+        "full-legs",
+        "underarms",
+        "face"
+      ]
+    }
+  },
+  "items": {
+    "haircut": {
+      "name": "Haircut",
+      "prices": [
+        {
+          "label": "Short",
+          "amount": 450
+        },
+        {
+          "label": "Long",
+          "amount": 650
+        }
+      ]
+    },
+    "blow-dry": {
+      "name": "Blow-dry",
+      "prices": [
+        {
+          "label": "Short",
+          "amount": 400
+        },
+        {
+          "label": "Long",
+          "amount": 600
+        }
+      ]
+    },
+    "hair-spa": {
+      "name": "Hair spa",
+      "prices": [
+        {
+          "label": "Short",
+          "amount": 1200
+        },
+        {
+          "label": "Long",
+          "amount": 1600
+        }
+      ]
+    },
+    "global-colour": {
+      "name": "Global colour",
+      "prices": [
+        {
+          "label": "Short",
+          "amount": 2800
+        },
+        {
+          "label": "Long",
+          "amount": 3800
+        }
+      ]
+    },
+    "keratin-treatment": {
+      "name": "Keratin treatment",
+      "prices": [
+        {
+          "label": "Short",
+          "amount": 4500
+        },
+        {
+          "label": "Long",
+          "amount": 6500
+        }
+      ]
+    },
+    "cleanup": {
+      "name": "Cleanup",
+      "prices": [
+        {
+          "amount": 900
+        }
+      ]
+    },
+    "classic-facial": {
+      "name": "Classic facial",
+      "prices": [
+        {
+          "amount": 1500
+        }
+      ]
+    },
+    "de-tan-pack": {
+      "name": "De-tan pack",
+      "prices": [
+        {
+          "amount": 700
+        }
+      ]
+    },
+    "hydra-facial": {
+      "name": "Hydra facial",
+      "prices": [
+        {
+          "amount": 3500
+        }
+      ]
+    },
+    "manicure": {
+      "name": "Manicure",
+      "prices": [
+        {
+          "amount": 600
+        }
+      ]
+    },
+    "pedicure": {
+      "name": "Pedicure",
+      "prices": [
+        {
+          "amount": 800
+        }
+      ]
+    },
+    "gel-polish": {
+      "name": "Gel polish",
+      "prices": [
+        {
+          "amount": 900
+        }
+      ]
+    },
+    "nail-art-per-nail": {
+      "name": "Nail art (per nail)",
+      "prices": [
+        {
+          "amount": 150
+        }
+      ]
+    },
+    "full-arms": {
+      "name": "Full arms",
+      "prices": [
+        {
+          "amount": 400
+        }
+      ]
+    },
+    "full-legs": {
+      "name": "Full legs",
+      "prices": [
+        {
+          "amount": 600
+        }
+      ]
+    },
+    "underarms": {
+      "name": "Underarms",
+      "prices": [
+        {
+          "amount": 200
+        }
+      ]
+    },
+    "face": {
+      "name": "Face",
+      "prices": [
+        {
+          "amount": 350
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Prices include GST",
+    "Walk-ins welcome; appointments get priority"
+  ],
+  "blocks": {},
+  "blockOrder": []
+}

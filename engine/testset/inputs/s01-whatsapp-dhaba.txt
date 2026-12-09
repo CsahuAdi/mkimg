@@ -1,0 +1,27 @@
+bhai menu bana do A4 wala, print karna hai. dhaba hai highway pe, thoda desi look chahiye
+
+Sher-e-Punjab Dhaba
+
+DAL
+dal makhani 180
+dal tadka 140
+chana masala 150
+
+SABZI
+paneer butter masala 240
+kadhai paneer 230
+mix veg 170
+aloo gobi 150
+
+ROTI
+tandoori roti 15
+butter naan 45
+lachha paratha 50
+missi roti 35
+
+RICE
+jeera rice 120
+veg pulao 150
+
+lassi sweet/salted 60
+chaas 40

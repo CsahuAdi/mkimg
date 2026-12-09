@@ -1,0 +1,12 @@
+// The engine's browser-safe parts: the same renderer, styles, layouts and snapping the server uses.
+export { renderScene, formatAmount } from '../../engine/src/renderer'
+export { getStyle, styles } from '../../engine/src/styles'
+export { snapLines, snapRect, describeSnapped, type Rect, type Handle, type SnapLine } from '../../engine/src/project/snap'
+export { defaultPlan } from '../../engine/src/compose/auto'
+export { buildScene } from '../../engine/src/compose/compositions'
+export { Scene } from '../../engine/src/schema'
+export { KINDS, kindOf, formatLabel } from '../../engine/src/kinds'
+export type { MenuDocument, SceneNode, ContentKind, Block } from '../../engine/src/schema'
+export type { Project, ProjectIssue, ContentAction } from '../../engine/src/project/project'
+export type { EditorAction } from '../../engine/src/project/editor'
+export type { Brief } from '../../engine/src/brief/schema'

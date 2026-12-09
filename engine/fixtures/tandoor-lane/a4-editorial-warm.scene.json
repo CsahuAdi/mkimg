@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "id": "tandoor-lane-a4",
+  "format": "a4-menu",
+  "menu": "tandoor-lane",
+  "canvas": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm",
+    "bleed": 3,
+    "grid": {
+      "cols": 12,
+      "rows": 24,
+      "gutter": 4,
+      "margin": 12
+    }
+  },
+  "style": {
+    "id": "editorial-warm"
+  },
+  "assets": {},
+  "nodes": {
+    "label": {
+      "type": "text",
+      "role": "label",
+      "bind": "menu:/subtitle",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          1,
+          1
+        ]
+      },
+      "valign": "end"
+    },
+    "title": {
+      "type": "text",
+      "role": "display",
+      "bind": "menu:/title",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          2,
+          3
+        ]
+      }
+    },
+    "rule": {
+      "type": "divider",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          4,
+          4
+        ]
+      },
+      "valign": "center"
+    },
+    "tandoor": {
+      "type": "item-list",
+      "bind": "menu:/sections/tandoor"
+    },
+    "veg-curries": {
+      "type": "item-list",
+      "bind": "menu:/sections/veg-curries"
+    },
+    "curries": {
+      "type": "item-list",
+      "bind": "menu:/sections/curries"
+    },
+    "biryani": {
+      "type": "item-list",
+      "bind": "menu:/sections/biryani"
+    },
+    "breads": {
+      "type": "item-list",
+      "bind": "menu:/sections/breads"
+    },
+    "sides": {
+      "type": "item-list",
+      "bind": "menu:/sections/sides"
+    },
+    "col1": {
+      "type": "group",
+      "children": [
+        "tandoor",
+        "breads",
+        "sides"
+      ],
+      "gap": 6,
+      "slot": {
+        "col": [
+          1,
+          6
+        ],
+        "row": [
+          5,
+          23
+        ]
+      }
+    },
+    "col2": {
+      "type": "group",
+      "children": [
+        "veg-curries",
+        "curries",
+        "biryani"
+      ],
+      "gap": 6,
+      "slot": {
+        "col": [
+          7,
+          12
+        ],
+        "row": [
+          5,
+          23
+        ]
+      }
+    },
+    "notes": {
+      "type": "text",
+      "role": "caption",
+      "bind": "menu:/notes",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          24,
+          24
+        ]
+      },
+      "valign": "end"
+    }
+  }
+}

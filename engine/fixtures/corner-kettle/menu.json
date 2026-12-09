@@ -1,0 +1,226 @@
+{
+  "version": 1,
+  "id": "corner-kettle",
+  "title": "Corner Kettle",
+  "subtitle": "Chai & snacks, all day",
+  "currency": "INR",
+  "sectionOrder": [
+    "chai",
+    "coffee",
+    "snacks",
+    "sweets"
+  ],
+  "sections": {
+    "chai": {
+      "name": "Chai",
+      "order": [
+        "masala-chai",
+        "ginger-chai",
+        "elaichi-chai",
+        "lemon-tea",
+        "kashmiri-kahwa"
+      ]
+    },
+    "coffee": {
+      "name": "Coffee",
+      "order": [
+        "filter-coffee",
+        "cold-coffee"
+      ]
+    },
+    "snacks": {
+      "name": "Snacks",
+      "order": [
+        "bun-maska",
+        "veg-puff",
+        "egg-puff",
+        "bread-omelette",
+        "masala-maggi"
+      ]
+    },
+    "sweets": {
+      "name": "Sweets",
+      "order": [
+        "osmania-biscuits",
+        "plum-cake"
+      ]
+    }
+  },
+  "items": {
+    "masala-chai": {
+      "name": "Masala chai",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Cutting",
+          "amount": 20
+        },
+        {
+          "label": "Full",
+          "amount": 35
+        }
+      ]
+    },
+    "ginger-chai": {
+      "name": "Ginger chai",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Cutting",
+          "amount": 20
+        },
+        {
+          "label": "Full",
+          "amount": 35
+        }
+      ]
+    },
+    "elaichi-chai": {
+      "name": "Elaichi chai",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Cutting",
+          "amount": 25
+        },
+        {
+          "label": "Full",
+          "amount": 40
+        }
+      ]
+    },
+    "lemon-tea": {
+      "name": "Lemon tea",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 30
+        }
+      ]
+    },
+    "kashmiri-kahwa": {
+      "name": "Kashmiri kahwa",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 60
+        }
+      ],
+      "available": false
+    },
+    "filter-coffee": {
+      "name": "Filter coffee",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Small",
+          "amount": 30
+        },
+        {
+          "label": "Large",
+          "amount": 50
+        }
+      ]
+    },
+    "cold-coffee": {
+      "name": "Cold coffee",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 90
+        }
+      ],
+      "addons": [
+        {
+          "name": "Ice cream",
+          "amount": 30
+        }
+      ]
+    },
+    "bun-maska": {
+      "name": "Bun maska",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 40
+        }
+      ],
+      "desc": "Soft bun, salted butter, a pinch of sugar"
+    },
+    "veg-puff": {
+      "name": "Veg puff",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 30
+        }
+      ]
+    },
+    "egg-puff": {
+      "name": "Egg puff",
+      "diet": "egg",
+      "prices": [
+        {
+          "amount": 35
+        }
+      ]
+    },
+    "bread-omelette": {
+      "name": "Bread omelette",
+      "diet": "egg",
+      "prices": [
+        {
+          "amount": 70
+        }
+      ],
+      "addons": [
+        {
+          "name": "Cheese",
+          "amount": 20
+        }
+      ]
+    },
+    "masala-maggi": {
+      "name": "Masala Maggi",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 60
+        }
+      ],
+      "addons": [
+        {
+          "name": "Cheese",
+          "amount": 20
+        },
+        {
+          "name": "Egg",
+          "amount": 15
+        }
+      ]
+    },
+    "osmania-biscuits": {
+      "name": "Osmania biscuits",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "2 pcs",
+          "amount": 15
+        }
+      ]
+    },
+    "plum-cake": {
+      "name": "Plum cake slice",
+      "diet": "egg",
+      "prices": [
+        {
+          "amount": 45
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Cutting is a half glass",
+    "Prices in ₹, inclusive of taxes"
+  ]
+}

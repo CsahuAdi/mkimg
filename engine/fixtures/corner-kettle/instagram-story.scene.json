@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "id": "corner-kettle-story",
+  "format": "instagram-story",
+  "menu": "corner-kettle",
+  "canvas": {
+    "w": 1080,
+    "h": 1920,
+    "unit": "px",
+    "typeScale": 2.4,
+    "grid": {
+      "cols": 6,
+      "rows": 16,
+      "gutter": 24,
+      "margin": 72
+    }
+  },
+  "style": {
+    "id": "street-bold"
+  },
+  "assets": {
+    "hero": {
+      "src": "placeholder:Chai photo · your upload",
+      "licence": "placeholder"
+    }
+  },
+  "nodes": {
+    "label": {
+      "type": "text",
+      "role": "label",
+      "bind": "menu:/subtitle",
+      "slot": {
+        "col": [
+          1,
+          6
+        ],
+        "row": [
+          2,
+          2
+        ]
+      },
+      "valign": "end"
+    },
+    "title": {
+      "type": "text",
+      "role": "display",
+      "bind": "menu:/title",
+      "slot": {
+        "col": [
+          1,
+          6
+        ],
+        "row": [
+          3,
+          4
+        ]
+      }
+    },
+    "hero": {
+      "type": "image",
+      "asset": "hero",
+      "slot": {
+        "col": [
+          1,
+          6
+        ],
+        "row": [
+          5,
+          9
+        ]
+      },
+      "bleed": "x"
+    },
+    "chai": {
+      "type": "item-list",
+      "bind": "menu:/sections/chai"
+    },
+    "notes": {
+      "type": "text",
+      "role": "caption",
+      "bind": "menu:/notes",
+      "slot": {
+        "col": [
+          1,
+          6
+        ],
+        "row": [
+          16,
+          16
+        ]
+      },
+      "valign": "end"
+    },
+    "coffee": {
+      "type": "item-list",
+      "bind": "menu:/sections/coffee"
+    },
+    "drinks": {
+      "type": "group",
+      "children": [
+        "chai",
+        "coffee"
+      ],
+      "gap": 56,
+      "slot": {
+        "col": [
+          1,
+          6
+        ],
+        "row": [
+          10,
+          15
+        ]
+      }
+    }
+  }
+}

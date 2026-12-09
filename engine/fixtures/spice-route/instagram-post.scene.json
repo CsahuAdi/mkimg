@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "id": "spice-route-instagram",
+  "format": "instagram-post",
+  "menu": "spice-route",
+  "canvas": {
+    "w": 1080,
+    "h": 1080,
+    "unit": "px",
+    "typeScale": 2.6,
+    "grid": {
+      "cols": 12,
+      "rows": 12,
+      "gutter": 24,
+      "margin": 72
+    }
+  },
+  "style": {
+    "id": "street-bold"
+  },
+  "assets": {
+    "hero": {
+      "src": "placeholder:Hero photo · your upload",
+      "licence": "placeholder"
+    }
+  },
+  "nodes": {
+    "title": {
+      "type": "text",
+      "role": "display",
+      "bind": "menu:/title",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          1,
+          3
+        ]
+      },
+      "fit": {
+        "minPt": 46.8,
+        "maxPt": 57.2
+      },
+      "valign": "end"
+    },
+    "hero": {
+      "type": "image",
+      "asset": "hero",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          4,
+          7
+        ]
+      },
+      "bleed": "x"
+    },
+    "mains": {
+      "type": "item-list",
+      "bind": "menu:/sections/mains",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          8,
+          12
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "id": "spice-route-a4-modern",
+  "format": "a4-menu",
+  "menu": "spice-route",
+  "canvas": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm",
+    "bleed": 3,
+    "grid": {
+      "cols": 12,
+      "rows": 16,
+      "gutter": 5,
+      "margin": 14
+    },
+    "typeScale": 1.5
+  },
+  "style": {
+    "id": "clean-modern"
+  },
+  "assets": {
+    "dish": {
+      "src": "placeholder:Dish photo",
+      "licence": "placeholder"
+    }
+  },
+  "nodes": {
+    "title": {
+      "type": "text",
+      "role": "display",
+      "bind": "menu:/title",
+      "slot": {
+        "col": [
+          1,
+          9
+        ],
+        "row": [
+          2,
+          3
+        ]
+      },
+      "fit": {
+        "minPt": 24.0,
+        "maxPt": 40.0
+      }
+    },
+    "label": {
+      "type": "text",
+      "role": "label",
+      "bind": "menu:/subtitle",
+      "slot": {
+        "col": [
+          1,
+          9
+        ],
+        "row": [
+          1,
+          1
+        ]
+      },
+      "valign": "end"
+    },
+    "photo": {
+      "type": "image",
+      "asset": "dish",
+      "mask": "circle",
+      "slot": {
+        "col": [
+          10,
+          12
+        ],
+        "row": [
+          1,
+          3
+        ]
+      }
+    },
+    "rule": {
+      "type": "divider",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          4,
+          4
+        ]
+      },
+      "valign": "center"
+    },
+    "mains": {
+      "type": "item-list",
+      "bind": "menu:/sections/mains",
+      "variant": "ruled",
+      "slot": {
+        "col": [
+          1,
+          6
+        ],
+        "row": [
+          5,
+          13
+        ]
+      }
+    },
+    "starters": {
+      "type": "item-list",
+      "bind": "menu:/sections/starters",
+      "variant": "ruled"
+    },
+    "desserts": {
+      "type": "item-list",
+      "bind": "menu:/sections/desserts",
+      "variant": "ruled"
+    },
+    "notes": {
+      "type": "text",
+      "role": "caption",
+      "bind": "menu:/notes",
+      "slot": {
+        "col": [
+          1,
+          9
+        ],
+        "row": [
+          16,
+          16
+        ]
+      }
+    },
+    "qr": {
+      "type": "qr",
+      "url": "https://menu.example/spice-route",
+      "label": "Full menu online",
+      "slot": {
+        "col": [
+          10,
+          12
+        ],
+        "row": [
+          15,
+          16
+        ]
+      }
+    },
+    "right": {
+      "type": "group",
+      "children": [
+        "starters",
+        "desserts"
+      ],
+      "gap": 10,
+      "slot": {
+        "col": [
+          7,
+          12
+        ],
+        "row": [
+          5,
+          13
+        ]
+      }
+    }
+  }
+}

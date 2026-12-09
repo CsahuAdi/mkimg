@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "id": "corner-kettle-counter",
+  "format": "a5-counter-card",
+  "menu": "corner-kettle",
+  "canvas": {
+    "w": 148,
+    "h": 210,
+    "unit": "mm",
+    "bleed": 3,
+    "grid": {
+      "cols": 8,
+      "rows": 12,
+      "gutter": 4,
+      "margin": 11
+    },
+    "typeScale": 1.1
+  },
+  "style": {
+    "id": "editorial-warm"
+  },
+  "assets": {
+    "hero": {
+      "src": "placeholder:Chai photo · your upload",
+      "licence": "placeholder"
+    }
+  },
+  "nodes": {
+    "label": {
+      "type": "text",
+      "role": "label",
+      "bind": "menu:/subtitle",
+      "slot": {
+        "col": [
+          1,
+          8
+        ],
+        "row": [
+          1,
+          1
+        ]
+      },
+      "valign": "end"
+    },
+    "title": {
+      "type": "text",
+      "role": "display",
+      "bind": "menu:/title",
+      "slot": {
+        "col": [
+          1,
+          8
+        ],
+        "row": [
+          2,
+          2
+        ]
+      }
+    },
+    "hero": {
+      "type": "image",
+      "asset": "hero",
+      "mask": "rounded",
+      "slot": {
+        "col": [
+          1,
+          8
+        ],
+        "row": [
+          3,
+          5
+        ]
+      }
+    },
+    "chai": {
+      "type": "item-list",
+      "bind": "menu:/sections/chai"
+    },
+    "coffee": {
+      "type": "item-list",
+      "bind": "menu:/sections/coffee"
+    },
+    "notes": {
+      "type": "text",
+      "role": "caption",
+      "bind": "menu:/notes",
+      "slot": {
+        "col": [
+          1,
+          8
+        ],
+        "row": [
+          12,
+          12
+        ]
+      },
+      "valign": "end"
+    },
+    "drinks": {
+      "type": "group",
+      "children": [
+        "chai",
+        "coffee"
+      ],
+      "gap": 9,
+      "slot": {
+        "col": [
+          1,
+          8
+        ],
+        "row": [
+          6,
+          11
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "id": "spice-route-a4-street",
+  "format": "a4-menu",
+  "menu": "spice-route",
+  "canvas": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm",
+    "bleed": 3,
+    "grid": {
+      "cols": 12,
+      "rows": 16,
+      "gutter": 5,
+      "margin": 14
+    },
+    "typeScale": 1.4
+  },
+  "style": {
+    "id": "street-bold"
+  },
+  "assets": {
+    "hero": {
+      "src": "placeholder:Hero photo · your upload",
+      "licence": "placeholder"
+    }
+  },
+  "nodes": {
+    "title": {
+      "type": "text",
+      "role": "display",
+      "bind": "menu:/title",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          2,
+          3
+        ]
+      },
+      "fit": {
+        "minPt": 33.6,
+        "maxPt": 43.4
+      }
+    },
+    "label": {
+      "type": "text",
+      "role": "label",
+      "bind": "menu:/subtitle",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          1,
+          1
+        ]
+      },
+      "valign": "end"
+    },
+    "hero": {
+      "type": "image",
+      "asset": "hero",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          4,
+          8
+        ]
+      },
+      "bleed": "x"
+    },
+    "mains": {
+      "type": "item-list",
+      "bind": "menu:/sections/mains",
+      "slot": {
+        "col": [
+          1,
+          6
+        ],
+        "row": [
+          9,
+          14
+        ]
+      }
+    },
+    "starters": {
+      "type": "item-list",
+      "bind": "menu:/sections/starters"
+    },
+    "desserts": {
+      "type": "item-list",
+      "bind": "menu:/sections/desserts"
+    },
+    "notes": {
+      "type": "text",
+      "role": "caption",
+      "bind": "menu:/notes",
+      "slot": {
+        "col": [
+          1,
+          9
+        ],
+        "row": [
+          16,
+          16
+        ]
+      }
+    },
+    "qr": {
+      "type": "qr",
+      "url": "https://menu.example/spice-route",
+      "label": "Full menu online",
+      "slot": {
+        "col": [
+          10,
+          12
+        ],
+        "row": [
+          15,
+          16
+        ]
+      }
+    },
+    "right": {
+      "type": "group",
+      "children": [
+        "starters",
+        "desserts"
+      ],
+      "gap": 9,
+      "slot": {
+        "col": [
+          7,
+          12
+        ],
+        "row": [
+          9,
+          14
+        ]
+      }
+    }
+  }
+}

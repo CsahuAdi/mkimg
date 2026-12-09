@@ -1,0 +1,61 @@
+Full A4 menu for our restaurant, warm and classic.
+
+The Saffron Table
+
+Soups
+Tomato Shorba 140
+Mulligatawny 160
+Sweet Corn Soup 150
+Lemon Coriander Soup 150
+
+Starters
+Paneer Tikka 280
+Hara Bhara Kebab 240
+Tandoori Mushroom 260
+Chicken Tikka 320
+Reshmi Kebab 340
+Tandoori Chicken (half/full) 300/540
+Fish Amritsari 380
+Mutton Seekh 390
+
+Curries
+Paneer Lababdar 320
+Malai Kofta 300
+Dal Makhani 260
+Dal Tadka 220
+Butter Chicken 380
+Chicken Chettinad 370
+Rogan Josh 450
+Mutton Korma 460
+Prawn Masala 480
+Fish Curry 420
+
+Biryani
+Veg Biryani 280
+Chicken Biryani 360
+Mutton Biryani 440
+
+Breads
+Tandoori Roti 30
+Butter Naan 60
+Garlic Naan 70
+Laccha Paratha 65
+Kulcha 70
+
+Rice
+Steamed Rice 140
+Jeera Rice 170
+
+Desserts
+Gulab Jamun 120
+Rasmalai 150
+Phirni 140
+Kulfi 130
+
+Beverages
+Sweet Lassi 110
+Masala Chaas 80
+Fresh Lime Soda 90
+Mineral Water 30
+
+Service charge 10% applicable. Government taxes extra.

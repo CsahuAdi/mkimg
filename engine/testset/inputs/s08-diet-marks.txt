@@ -1,0 +1,25 @@
+Print menu A4. Veg items marked (V), non-veg (NV).
+
+Coastal Kitchen
+
+Starters
+Prawn Koliwada (NV) 340
+Crispy Corn (V) 220
+Fish Rava Fry (NV) 380
+Gobi 65 (V) 200
+
+Mains
+Goan Fish Curry (NV) 420
+Chicken Xacuti (NV) 390
+Mushroom Xacuti (V) 310
+Prawn Balchão (NV) 460
+Veg Caldine (V) 290
+
+Rice & Breads
+Steamed Rice (V) 90
+Neer Dosa (2) (V) 60
+Poi (V) 25
+
+Dessert
+Bebinca (V) 180
+Serradura (V) 170

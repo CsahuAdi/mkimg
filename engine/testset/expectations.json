@@ -1,0 +1,145 @@
+{
+  "s01-whatsapp-dhaba": {
+    "dishes": 15,
+    "formats": [
+      "a4-menu"
+    ]
+  },
+  "s02-cafe-csv": {
+    "dishes": 15,
+    "sections": 4
+  },
+  "s03-half-full-biryani": {
+    "dishes": 9,
+    "sections": 3,
+    "formats": [
+      "instagram-post",
+      "instagram-story"
+    ]
+  },
+  "s04-no-prices": {
+    "dishes": 5,
+    "mustAsk": true
+  },
+  "s05-hinglish-tiffin": {
+    "dishes": 8,
+    "formats": [
+      "table-tent"
+    ]
+  },
+  "s06-devanagari": {
+    "dishes": 7,
+    "sections": 3,
+    "formats": [
+      "a5-card"
+    ]
+  },
+  "s07-addons-unavailable": {
+    "dishes": 10,
+    "sections": 3,
+    "formats": [
+      "a4-menu"
+    ]
+  },
+  "s08-diet-marks": {
+    "dishes": 14,
+    "sections": 4,
+    "formats": [
+      "a4-menu"
+    ]
+  },
+  "s09-long-a4": {
+    "dishes": 40,
+    "sections": 8,
+    "formats": [
+      "a4-menu"
+    ]
+  },
+  "s10-promo-only": {
+    "dishes": 3,
+    "formats": [
+      "instagram-story"
+    ]
+  },
+  "s11-multiprice-pizza": {
+    "dishes": 10,
+    "sections": 3,
+    "formats": [
+      "a4-menu",
+      "instagram-post"
+    ]
+  },
+  "s12-nothing": {
+    "dishes": 0,
+    "mustAsk": true
+  },
+  "k01-salon-price-list": {
+    "kind": "price-list",
+    "dishes": 9,
+    "sections": 3,
+    "formats": [
+      "a4-menu",
+      "instagram-post"
+    ]
+  },
+  "k02-tuition-fees": {
+    "kind": "price-list",
+    "dishes": 5,
+    "formats": [
+      "a5-card"
+    ]
+  },
+  "k03-diwali-sale-whatsapp": {
+    "kind": "offer",
+    "lines": {
+      "offer": "30% off",
+      "when": "1 to 5 November"
+    },
+    "formats": [
+      "instagram-post"
+    ]
+  },
+  "k04-bogo-cafe": {
+    "kind": "offer",
+    "lines": {
+      "offer": "buy 1 get 1"
+    },
+    "url": "https://beanthere.example/order",
+    "formats": [
+      "instagram-post",
+      "table-tent"
+    ]
+  },
+  "k05-pottery-workshop": {
+    "kind": "event",
+    "lines": {
+      "when": "18 january 2026"
+    },
+    "url": "https://clayco.example/workshop",
+    "formats": [
+      "instagram-post",
+      "a5-card"
+    ]
+  },
+  "k06-open-mic": {
+    "kind": "event",
+    "lines": {
+      "when": "friday 6 feb"
+    }
+  },
+  "k07-holiday-hours": {
+    "kind": "announcement",
+    "formats": [
+      "a4-menu"
+    ]
+  },
+  "k08-now-hiring": {
+    "kind": "announcement",
+    "lines": {
+      "headline": "hiring"
+    },
+    "formats": [
+      "instagram-post"
+    ]
+  }
+}

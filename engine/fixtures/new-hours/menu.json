@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "id": "new-hours",
+  "kind": "announcement",
+  "title": "Green Leaf Pharmacy",
+  "currency": "INR",
+  "sectionOrder": [],
+  "sections": {},
+  "items": {},
+  "notes": [],
+  "blocks": {
+    "headline": {
+      "type": "text",
+      "role": "headline",
+      "text": "New opening hours"
+    },
+    "when": {
+      "type": "when",
+      "text": "From 1 January",
+      "date": "2027-01-01"
+    },
+    "weekdays": {
+      "type": "text",
+      "role": "body",
+      "text": "Monday to Saturday: 8 am to 10 pm"
+    },
+    "sunday": {
+      "type": "text",
+      "role": "body",
+      "text": "Sunday: 9 am to 2 pm"
+    },
+    "emergency": {
+      "type": "text",
+      "role": "fine-print",
+      "text": "For emergencies, call 98450 12345"
+    }
+  },
+  "blockOrder": [
+    "headline",
+    "when",
+    "weekdays",
+    "sunday",
+    "emergency"
+  ]
+}

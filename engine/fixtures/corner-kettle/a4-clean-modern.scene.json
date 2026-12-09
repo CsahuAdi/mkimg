@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "id": "corner-kettle-a4",
+  "format": "a4-menu",
+  "menu": "corner-kettle",
+  "canvas": {
+    "w": 210,
+    "h": 297,
+    "unit": "mm",
+    "bleed": 3,
+    "typeScale": 1.5,
+    "grid": {
+      "cols": 12,
+      "rows": 16,
+      "gutter": 5,
+      "margin": 14
+    }
+  },
+  "style": {
+    "id": "clean-modern"
+  },
+  "assets": {},
+  "nodes": {
+    "label": {
+      "type": "text",
+      "role": "label",
+      "bind": "menu:/subtitle",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          1,
+          1
+        ]
+      },
+      "valign": "end"
+    },
+    "title": {
+      "type": "text",
+      "role": "display",
+      "bind": "menu:/title",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          2,
+          3
+        ]
+      },
+      "fit": {
+        "minPt": 24.0,
+        "maxPt": 48.0
+      }
+    },
+    "rule": {
+      "type": "divider",
+      "slot": {
+        "col": [
+          1,
+          12
+        ],
+        "row": [
+          4,
+          4
+        ]
+      },
+      "valign": "center"
+    },
+    "chai": {
+      "type": "item-list",
+      "bind": "menu:/sections/chai"
+    },
+    "coffee": {
+      "type": "item-list",
+      "bind": "menu:/sections/coffee"
+    },
+    "snacks": {
+      "type": "item-list",
+      "bind": "menu:/sections/snacks"
+    },
+    "sweets": {
+      "type": "item-list",
+      "bind": "menu:/sections/sweets"
+    },
+    "left": {
+      "type": "group",
+      "children": [
+        "chai",
+        "coffee",
+        "sweets"
+      ],
+      "gap": 12,
+      "slot": {
+        "col": [
+          1,
+          7
+        ],
+        "row": [
+          5,
+          14
+        ]
+      }
+    },
+    "right": {
+      "type": "group",
+      "children": [
+        "snacks"
+      ],
+      "gap": 12,
+      "slot": {
+        "col": [
+          8,
+          12
+        ],
+        "row": [
+          5,
+          14
+        ]
+      }
+    },
+    "notes": {
+      "type": "text",
+      "role": "caption",
+      "bind": "menu:/notes",
+      "slot": {
+        "col": [
+          1,
+          9
+        ],
+        "row": [
+          16,
+          16
+        ]
+      },
+      "valign": "end"
+    },
+    "qr": {
+      "type": "qr",
+      "url": "https://menu.example/corner-kettle",
+      "label": "Order ahead",
+      "slot": {
+        "col": [
+          10,
+          12
+        ],
+        "row": [
+          15,
+          16
+        ]
+      }
+    }
+  }
+}

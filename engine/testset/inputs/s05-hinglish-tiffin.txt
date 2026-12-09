@@ -1,0 +1,14 @@
+table tent chahiye counter ke liye, simple clean
+
+Amma's Tiffin
+
+Breakfast (7am-11am)
+Idli (2) 50
+Medu vada (2) 60
+Plain dosa 70
+Masala dosa 90
+Rava dosa 100
+Pongal 80
+Upma 60
+
+Filter coffee 30

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "spice-route",
+  "title": "Spice Route Kitchen",
+  "subtitle": "Dinner menu",
+  "currency": "INR",
+  "sectionOrder": ["starters", "mains", "desserts"],
+  "sections": {
+    "starters": { "name": "Starters", "order": ["samosa-chaat", "paneer-tikka", "masala-fries"] },
+    "mains": { "name": "Mains", "order": ["butter-chicken", "dal-makhani", "paneer-tikka-masala", "lamb-rogan-josh"] },
+    "desserts": { "name": "Desserts", "order": ["gulab-jamun", "kulfi"] }
+  },
+  "items": {
+    "samosa-chaat": { "name": "Samosa chaat", "diet": "veg", "prices": [{ "amount": 180 }] },
+    "paneer-tikka": { "name": "Paneer tikka", "diet": "veg", "prices": [{ "amount": 260 }] },
+    "masala-fries": { "name": "Masala fries", "diet": "veg", "prices": [{ "amount": 160 }] },
+    "butter-chicken": { "name": "Butter chicken", "diet": "non-veg", "prices": [{ "amount": 420 }] },
+    "dal-makhani": { "name": "Dal makhani", "diet": "veg", "prices": [{ "amount": 280 }] },
+    "paneer-tikka-masala": { "name": "Paneer tikka masala", "diet": "veg", "prices": [{ "amount": 340 }] },
+    "lamb-rogan-josh": { "name": "Lamb rogan josh", "diet": "non-veg", "prices": [{ "amount": 480 }] },
+    "gulab-jamun": { "name": "Gulab jamun", "diet": "veg", "prices": [{ "amount": 140 }] },
+    "kulfi": { "name": "Kulfi", "diet": "veg", "prices": [{ "amount": 150 }] }
+  },
+  "notes": ["Ask us about allergens", "Prices in ₹, exclusive of GST"]
+}

@@ -1,0 +1,568 @@
+{
+  "version": 1,
+  "id": "tandoor-lane",
+  "title": "Tandoor Lane",
+  "subtitle": "Delivery menu",
+  "currency": "INR",
+  "sectionOrder": [
+    "tandoor",
+    "veg-curries",
+    "curries",
+    "biryani",
+    "breads",
+    "sides"
+  ],
+  "sections": {
+    "tandoor": {
+      "name": "From the tandoor",
+      "order": [
+        "paneer-tikka",
+        "malai-broccoli",
+        "tandoori-aloo",
+        "chicken-tikka",
+        "malai-chicken-tikka",
+        "tandoori-chicken",
+        "fish-tikka",
+        "seekh-kebab"
+      ]
+    },
+    "veg-curries": {
+      "name": "Veg curries",
+      "order": [
+        "dal-makhani",
+        "dal-tadka",
+        "paneer-butter-masala",
+        "kadai-paneer",
+        "palak-paneer",
+        "chana-masala",
+        "mix-veg",
+        "malai-kofta"
+      ]
+    },
+    "curries": {
+      "name": "Chicken & mutton",
+      "order": [
+        "butter-chicken",
+        "chicken-tikka-masala",
+        "kadai-chicken",
+        "chicken-curry",
+        "mutton-rogan-josh",
+        "mutton-keema",
+        "egg-curry",
+        "anda-bhurji"
+      ]
+    },
+    "biryani": {
+      "name": "Biryani",
+      "order": [
+        "veg-dum-biryani",
+        "paneer-biryani",
+        "chicken-dum-biryani",
+        "mutton-dum-biryani",
+        "egg-biryani",
+        "plain-rice"
+      ]
+    },
+    "breads": {
+      "name": "Breads",
+      "order": [
+        "tandoori-roti",
+        "butter-roti",
+        "plain-naan",
+        "butter-naan",
+        "garlic-naan",
+        "lachha-paratha"
+      ]
+    },
+    "sides": {
+      "name": "Sides",
+      "order": [
+        "jeera-rice",
+        "boondi-raita",
+        "green-salad",
+        "masala-papad"
+      ]
+    }
+  },
+  "items": {
+    "paneer-tikka": {
+      "name": "Paneer tikka",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 260
+        }
+      ]
+    },
+    "malai-broccoli": {
+      "name": "Malai broccoli",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 240
+        }
+      ]
+    },
+    "tandoori-aloo": {
+      "name": "Tandoori aloo",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 200
+        }
+      ]
+    },
+    "chicken-tikka": {
+      "name": "Chicken tikka",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 320
+        }
+      ]
+    },
+    "malai-chicken-tikka": {
+      "name": "Malai chicken tikka",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 340
+        }
+      ]
+    },
+    "tandoori-chicken": {
+      "name": "Tandoori chicken",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 260
+        },
+        {
+          "label": "Full",
+          "amount": 480
+        }
+      ]
+    },
+    "fish-tikka": {
+      "name": "Fish tikka",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 380
+        }
+      ]
+    },
+    "seekh-kebab": {
+      "name": "Seekh kebab",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 360
+        }
+      ]
+    },
+    "dal-makhani": {
+      "name": "Dal makhani",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 180
+        },
+        {
+          "label": "Full",
+          "amount": 300
+        }
+      ]
+    },
+    "dal-tadka": {
+      "name": "Dal tadka",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 150
+        },
+        {
+          "label": "Full",
+          "amount": 250
+        }
+      ]
+    },
+    "paneer-butter-masala": {
+      "name": "Paneer butter masala",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 220
+        },
+        {
+          "label": "Full",
+          "amount": 360
+        }
+      ]
+    },
+    "kadai-paneer": {
+      "name": "Kadai paneer",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 220
+        },
+        {
+          "label": "Full",
+          "amount": 360
+        }
+      ]
+    },
+    "palak-paneer": {
+      "name": "Palak paneer",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 210
+        },
+        {
+          "label": "Full",
+          "amount": 340
+        }
+      ]
+    },
+    "chana-masala": {
+      "name": "Chana masala",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 160
+        },
+        {
+          "label": "Full",
+          "amount": 260
+        }
+      ]
+    },
+    "mix-veg": {
+      "name": "Mix veg",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 170
+        },
+        {
+          "label": "Full",
+          "amount": 280
+        }
+      ]
+    },
+    "malai-kofta": {
+      "name": "Malai kofta",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 230
+        },
+        {
+          "label": "Full",
+          "amount": 370
+        }
+      ]
+    },
+    "butter-chicken": {
+      "name": "Butter chicken",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 260
+        },
+        {
+          "label": "Full",
+          "amount": 440
+        }
+      ]
+    },
+    "chicken-tikka-masala": {
+      "name": "Chicken tikka masala",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 270
+        },
+        {
+          "label": "Full",
+          "amount": 450
+        }
+      ]
+    },
+    "kadai-chicken": {
+      "name": "Kadai chicken",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 250
+        },
+        {
+          "label": "Full",
+          "amount": 420
+        }
+      ]
+    },
+    "chicken-curry": {
+      "name": "Chicken curry",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 230
+        },
+        {
+          "label": "Full",
+          "amount": 390
+        }
+      ]
+    },
+    "mutton-rogan-josh": {
+      "name": "Mutton rogan josh",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 340
+        },
+        {
+          "label": "Full",
+          "amount": 580
+        }
+      ]
+    },
+    "mutton-keema": {
+      "name": "Mutton keema",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 320
+        },
+        {
+          "label": "Full",
+          "amount": 540
+        }
+      ]
+    },
+    "egg-curry": {
+      "name": "Egg curry",
+      "diet": "egg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 160
+        },
+        {
+          "label": "Full",
+          "amount": 260
+        }
+      ]
+    },
+    "anda-bhurji": {
+      "name": "Anda bhurji",
+      "diet": "egg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 140
+        },
+        {
+          "label": "Full",
+          "amount": 220
+        }
+      ]
+    },
+    "veg-dum-biryani": {
+      "name": "Veg dum biryani",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 200
+        },
+        {
+          "label": "Full",
+          "amount": 340
+        }
+      ]
+    },
+    "paneer-biryani": {
+      "name": "Paneer biryani",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 230
+        },
+        {
+          "label": "Full",
+          "amount": 380
+        }
+      ]
+    },
+    "chicken-dum-biryani": {
+      "name": "Chicken dum biryani",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 260
+        },
+        {
+          "label": "Full",
+          "amount": 440
+        }
+      ]
+    },
+    "mutton-dum-biryani": {
+      "name": "Mutton dum biryani",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 340
+        },
+        {
+          "label": "Full",
+          "amount": 580
+        }
+      ]
+    },
+    "egg-biryani": {
+      "name": "Egg biryani",
+      "diet": "egg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 210
+        },
+        {
+          "label": "Full",
+          "amount": 350
+        }
+      ]
+    },
+    "plain-rice": {
+      "name": "Plain rice",
+      "diet": "veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 120
+        },
+        {
+          "label": "Full",
+          "amount": 180
+        }
+      ]
+    },
+    "tandoori-roti": {
+      "name": "Tandoori roti",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 30
+        }
+      ]
+    },
+    "butter-roti": {
+      "name": "Butter roti",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 35
+        }
+      ]
+    },
+    "plain-naan": {
+      "name": "Plain naan",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 45
+        }
+      ]
+    },
+    "butter-naan": {
+      "name": "Butter naan",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 55
+        }
+      ]
+    },
+    "garlic-naan": {
+      "name": "Garlic naan",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 70
+        }
+      ]
+    },
+    "lachha-paratha": {
+      "name": "Lachha paratha",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 60
+        }
+      ]
+    },
+    "jeera-rice": {
+      "name": "Jeera rice",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 150
+        }
+      ]
+    },
+    "boondi-raita": {
+      "name": "Boondi raita",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 90
+        }
+      ]
+    },
+    "green-salad": {
+      "name": "Green salad",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 80
+        }
+      ]
+    },
+    "masala-papad": {
+      "name": "Masala papad",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 50
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Half serves one, full serves two",
+    "Prices in ₹, exclusive of GST and packaging"
+  ]
+}

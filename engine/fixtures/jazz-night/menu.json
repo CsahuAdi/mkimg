@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "id": "jazz-night",
+  "kind": "event",
+  "title": "Blue Door Café",
+  "currency": "INR",
+  "sectionOrder": [],
+  "sections": {},
+  "items": {},
+  "notes": [],
+  "blocks": {
+    "kicker": {
+      "type": "text",
+      "role": "kicker",
+      "text": "Live music"
+    },
+    "headline": {
+      "type": "text",
+      "role": "headline",
+      "text": "Jazz Night with the Riverside Trio"
+    },
+    "when": {
+      "type": "when",
+      "text": "Saturday 14 December, 8 pm",
+      "date": "2026-12-14"
+    },
+    "place": {
+      "type": "place",
+      "text": "Blue Door Café, 12th Main, Indiranagar"
+    },
+    "body": {
+      "type": "text",
+      "role": "body",
+      "text": "Free entry. Book a table, as seats fill fast."
+    },
+    "cta": {
+      "type": "cta",
+      "text": "Reserve a table",
+      "url": "https://bluedoor.example/jazz"
+    }
+  },
+  "blockOrder": [
+    "kicker",
+    "headline",
+    "when",
+    "place",
+    "body",
+    "cta"
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "id": "diwali-sale",
+  "kind": "offer",
+  "title": "Kala Kurti House",
+  "currency": "INR",
+  "sectionOrder": [
+    "bestsellers"
+  ],
+  "sections": {
+    "bestsellers": {
+      "name": "Bestsellers",
+      "order": [
+        "cotton-kurti",
+        "silk-kurti",
+        "kurti-set-with-dupatta"
+      ]
+    }
+  },
+  "items": {
+    "cotton-kurti": {
+      "name": "Cotton kurti",
+      "prices": [
+        {
+          "amount": 899
+        }
+      ]
+    },
+    "silk-kurti": {
+      "name": "Silk kurti",
+      "prices": [
+        {
+          "amount": 1999
+        }
+      ]
+    },
+    "kurti-set-with-dupatta": {
+      "name": "Kurti set with dupatta",
+      "prices": [
+        {
+          "amount": 2499
+        }
+      ]
+    }
+  },
+  "notes": [],
+  "blocks": {
+    "kicker": {
+      "type": "text",
+      "role": "kicker",
+      "text": "Diwali sale"
+    },
+    "headline": {
+      "type": "text",
+      "role": "headline",
+      "text": "Festive kurtis for everyone"
+    },
+    "offer": {
+      "type": "offer",
+      "text": "Flat 30% off"
+    },
+    "when": {
+      "type": "when",
+      "text": "1 to 5 November",
+      "date": "2026-11-01"
+    },
+    "cta": {
+      "type": "cta",
+      "text": "Visit us on MG Road",
+      "url": "https://kalakurti.example/diwali"
+    },
+    "terms": {
+      "type": "text",
+      "role": "fine-print",
+      "text": "Not valid on new arrivals or with other offers"
+    }
+  },
+  "blockOrder": [
+    "kicker",
+    "headline",
+    "offer",
+    "when",
+    "cta",
+    "terms"
+  ]
+}

@@ -1,0 +1,364 @@
+import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium, type Browser, type Page } from "playwright";
+import { embeddedFontCss } from "../fonts/embed";
+import { deepChecks } from "./checks";
+import { renderScene, type RenderInput, type RenderOptions } from "../renderer";
+
+export type IssueKind =
+  | "overflow"
+  | "off-page"
+  | "overlap"
+  | "missing-price"
+  | "empty-binding"
+  | "small-type"
+  | "font-not-loaded"
+  | "qr-too-small"
+  | "price-wrapped"
+  | "outside-margin"
+  | "unsafe-area"
+  | "missing-glyph"
+  | "low-resolution"
+  | "low-contrast";
+
+export interface Issue {
+  kind: IssueKind;
+  nodeId?: string;
+  itemId?: string;
+  detail: string;
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The render cache entry for one scene version: measured boxes plus what the checks found. */
+export interface RenderReport {
+  sceneId: string;
+  menuId: string;
+  styleId: string;
+  /** Hash of the scene and menu as rendered; the cache key. */
+  renderKey: string;
+  unit: "mm" | "px";
+  measured: Record<string, Box>;
+  issues: Issue[];
+  /** How much of the menu's columns the dishes fill, 0 to 1: the tallest column's content over its height. */
+  fill?: number;
+}
+
+export type ExportFormat = "html" | "pdf" | "png";
+
+export interface ExportOptions extends Pick<RenderOptions, "resolveAsset"> {
+  outDir: string;
+  basename: string;
+  formats?: ExportFormat[];
+}
+
+export interface ExportResult {
+  report: RenderReport;
+  files: Partial<Record<ExportFormat | "report", string>>;
+}
+
+const MM_TO_PX = 96 / 25.4;
+
+/**
+ * Launches Chromium. Uses Playwright's bundled build when it is installed,
+ * otherwise the system Chrome (or the channel named in MENU_STUDIO_BROWSER_CHANNEL).
+ */
+export async function launchBrowser(): Promise<Browser> {
+  const channel = process.env.MENU_STUDIO_BROWSER_CHANNEL;
+  if (channel) return chromium.launch({ channel });
+  try {
+    return await chromium.launch();
+  } catch {
+    return chromium.launch({ channel: "chrome" });
+  }
+}
+
+export async function withBrowser<T>(fn: (browser: Browser) => Promise<T>): Promise<T> {
+  const browser = await launchBrowser();
+  try {
+    return await fn(browser);
+  } finally {
+    await browser.close();
+  }
+}
+
+export function renderKey(input: RenderInput): string {
+  const { history: _s, ...scene } = input.scene;
+  const { history: _m, ...menu } = input.menu;
+  return createHash("sha256").update(JSON.stringify({ scene, menu, style: input.style.id })).digest("hex").slice(0, 16);
+}
+
+export interface ScenePage {
+  page: Page;
+  html: string;
+  /**
+   * Runs the checks in the page as it stands now. `full` adds the slower ones (missing glyphs,
+   * print resolution, contrast against a screenshot) for a finished scene; search loops leave it off.
+   */
+  measure(options?: { full?: boolean }): Promise<{ boxes: Record<string, Box>; issues: Issue[]; fill?: number }>;
+  /** The page as a PNG for a vision model, no larger than `maxEdge` pixels on its long side. */
+  image(maxEdge?: number): Promise<{ mediaType: "image/png"; data: string; width: number; height: number }>;
+  close(): Promise<void>;
+}
+
+/** Loads a rendered scene into a page with its fonts ready, for measuring, fitting and exporting. */
+export async function openScenePage(browser: Browser, input: RenderInput, options: Pick<RenderOptions, "resolveAsset"> = {}): Promise<ScenePage> {
+  const { canvas } = input.scene;
+  const { history: _h, ...content } = input.menu;
+  const html = renderScene(input, { fontCss: embeddedFontCss(input.style, JSON.stringify(content)), resolveAsset: options.resolveAsset });
+  const scale = canvas.unit === "mm" ? MM_TO_PX : 1;
+  const viewport = { width: Math.ceil(canvas.w * scale), height: Math.ceil(canvas.h * scale) };
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
+  try {
+    const page = await context.newPage();
+    await page.setContent(html, { waitUntil: "load" });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    // Bundlers that keep function names (tsx, vitest) wrap functions in __name();
+    // functions serialised into the page need a no-op version.
+    await page.evaluate("globalThis.__name = globalThis.__name || ((fn) => fn)");
+    const families = [...new Set([input.style.fonts.display.family, input.style.fonts.body.family])];
+    const args = { unitScale: scale, checkPrintSize: canvas.unit === "mm", families, margin: canvas.grid.margin, safe: canvas.safe ?? null };
+    return {
+      page,
+      html,
+      measure: async (opts = {}) => {
+        const result = await page.evaluate(measureInPage, args);
+        const issues = result.issues as Issue[];
+        if (opts.full) issues.push(...(await deepChecks(page, { unitScale: scale, unit: canvas.unit, canvasW: canvas.w })));
+        return { boxes: result.boxes, issues, ...(result.fill === undefined ? {} : { fill: result.fill }) };
+      },
+      image: async (maxEdge = 1568) => {
+        const shot = await page.locator(".ms-page").screenshot({ scale: "css", animations: "disabled" });
+        // Scaled in the page's own canvas: no image library needed on the server.
+        return page.evaluate(
+          async ({ png, maxEdge }) => {
+            const img = new Image();
+            img.src = `data:image/png;base64,${png}`;
+            await img.decode();
+            const k = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+            if (k === 1) return { mediaType: "image/png" as const, data: png, width: img.naturalWidth, height: img.naturalHeight };
+            const c = document.createElement("canvas");
+            c.width = Math.round(img.naturalWidth * k);
+            c.height = Math.round(img.naturalHeight * k);
+            const ctx = c.getContext("2d")!;
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            return { mediaType: "image/png" as const, data: c.toDataURL("image/png").split(",")[1]!, width: c.width, height: c.height };
+          },
+          { png: shot.toString("base64"), maxEdge },
+        );
+      },
+      close: () => context.close(),
+    };
+  } catch (err) {
+    await context.close();
+    throw err;
+  }
+}
+
+export async function exportScene(browser: Browser, input: RenderInput, options: ExportOptions): Promise<ExportResult> {
+  const formats = options.formats ?? ["html", "pdf", "png"];
+  const { canvas } = input.scene;
+  const { page, html, measure, close } = await openScenePage(browser, input, options);
+  try {
+    const measured = await measure({ full: true });
+
+    await mkdir(options.outDir, { recursive: true });
+    const base = join(options.outDir, options.basename);
+    const files: ExportResult["files"] = {};
+    if (formats.includes("html")) {
+      files.html = `${base}.html`;
+      await writeFile(files.html, html);
+    }
+    if (formats.includes("png")) {
+      files.png = `${base}.png`;
+      await page.locator(".ms-page").screenshot({ path: files.png });
+    }
+    if (formats.includes("pdf")) {
+      files.pdf = `${base}.pdf`;
+      await page.pdf({ path: files.pdf, preferCSSPageSize: true, printBackground: true });
+    }
+
+    const report: RenderReport = {
+      sceneId: input.scene.id,
+      menuId: input.menu.id,
+      styleId: input.style.id,
+      renderKey: renderKey(input),
+      unit: canvas.unit,
+      measured: measured.boxes,
+      issues: measured.issues,
+      ...(measured.fill === undefined ? {} : { fill: measured.fill }),
+    };
+    files.report = `${base}.report.json`;
+    await writeFile(files.report, JSON.stringify(report, null, 2));
+    return { report, files };
+  } finally {
+    await close();
+  }
+}
+
+/** Runs inside the page. Must not reference anything outside its own body. */
+function measureInPage(args: {
+  unitScale: number;
+  checkPrintSize: boolean;
+  families: string[];
+  margin: number;
+  safe: { top: number; right: number; bottom: number; left: number } | null;
+}) {
+  const { unitScale, checkPrintSize, families } = args;
+  const round = (v: number) => Math.round(v * 100) / 100;
+  const pageEl = document.querySelector(".ms-page") as HTMLElement;
+  const pageRect = pageEl.getBoundingClientRect();
+  const boxes: Record<string, { x: number; y: number; w: number; h: number }> = {};
+  const issues: { kind: string; nodeId?: string; itemId?: string; detail: string }[] = [];
+  const nodes = Array.from(document.querySelectorAll<HTMLElement>("[data-node-id]"));
+  const tol = 0.5;
+
+  for (const el of nodes) {
+    const id = el.dataset.nodeId!;
+    const r = el.getBoundingClientRect();
+    boxes[id] = {
+      x: round((r.left - pageRect.left) / unitScale),
+      y: round((r.top - pageRect.top) / unitScale),
+      w: round(r.width / unitScale),
+      h: round(r.height / unitScale),
+    };
+    // Compare the laid-out content (line boxes, not glyph boxes) with the space it was given.
+    const inner = el.querySelector<HTMLElement>(":scope > .ms-inner");
+    if (inner) {
+      const needH = inner.getBoundingClientRect().height;
+      const needW = Math.max(inner.scrollWidth, inner.getBoundingClientRect().width);
+      if (needH > el.clientHeight + 0.5 || needW > el.clientWidth + 0.5) {
+        issues.push({
+          kind: "overflow",
+          nodeId: id,
+          detail: `Content needs ${round(needW / unitScale)} × ${round(needH / unitScale)} but has ${round(el.clientWidth / unitScale)} × ${round(el.clientHeight / unitScale)} (w × h)`,
+        });
+      }
+    }
+    if (r.left < pageRect.left - tol || r.top < pageRect.top - tol || r.right > pageRect.right + tol || r.bottom > pageRect.bottom + tol) {
+      issues.push({ kind: "off-page", nodeId: id, detail: "Part of this element is outside the page" });
+    }
+    if (el.dataset.issue === "empty-binding") {
+      issues.push({ kind: "empty-binding", nodeId: id, detail: "The bound menu field is empty or missing" });
+    }
+    // Only dishes this node renders itself: a group holds lists, and each list reports its own dishes.
+    for (const item of Array.from(el.querySelectorAll<HTMLElement>('[data-issue="missing-price"]')).filter((i) => i.parentElement?.closest("[data-node-id]") === el)) {
+      issues.push({ kind: "missing-price", nodeId: id, itemId: item.dataset.itemId, detail: "This dish has no price" });
+    }
+    // Leader and ruled lists keep a price on its dish's line; stacked lists put it below on purpose.
+    if (el.matches(".ms-item-list:not(.ms-list--stacked)")) {
+      for (const item of Array.from(el.querySelectorAll<HTMLElement>(":scope > .ms-inner .ms-item"))) {
+        const name = item.querySelector(".ms-item-name")?.getBoundingClientRect();
+        const price = item.querySelector(".ms-item-price")?.getBoundingClientRect();
+        if (name && price && price.top >= name.bottom - 1) {
+          issues.push({ kind: "price-wrapped", nodeId: id, itemId: item.dataset.itemId, detail: "The price dropped below the dish name; the column is too narrow" });
+        }
+      }
+    }
+  }
+
+  // Text, lists and QR codes must not sit on top of each other.
+  const solid = nodes.filter((el) => el.dataset.placement && /ms-(text|item-list|qr)\b/.test(el.className) && !el.parentElement?.closest("[data-node-id]"));
+  for (let i = 0; i < solid.length; i++) {
+    for (let j = i + 1; j < solid.length; j++) {
+      const a = solid[i]!.getBoundingClientRect();
+      const b = solid[j]!.getBoundingClientRect();
+      const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (w > 1 && h > 1) {
+        issues.push({ kind: "overlap", nodeId: solid[i]!.dataset.nodeId, detail: `Overlaps "${solid[j]!.dataset.nodeId}"` });
+      }
+    }
+  }
+
+  // A photo or shape may sit behind text by design, but one stacked on top hides it: an owner
+  // dragging the hero over the dishes must be told. Text is anything readable, nested lists included.
+  const covers = nodes.filter((el) => /ms-(image|shape)\b/.test(el.className) && !el.parentElement?.closest("[data-node-id]"));
+  const readable = nodes.filter((el) => /ms-(text|item-list|qr)\b/.test(el.className));
+  for (const cover of covers) {
+    const a = cover.getBoundingClientRect();
+    for (const text of readable) {
+      if (cover.contains(text)) continue;
+      const b = (text.querySelector(":scope > .ms-inner, :scope > .ms-items") ?? text).getBoundingClientRect();
+      const left = Math.max(a.left, b.left);
+      const top = Math.max(a.top, b.top);
+      const w = Math.min(a.right, b.right) - left;
+      const h = Math.min(a.bottom, b.bottom) - top;
+      if (w <= 1 || h <= 1) continue;
+      const onTop = document.elementFromPoint(left + w / 2, top + h / 2);
+      if (onTop && cover.contains(onTop)) {
+        issues.push({ kind: "overlap", nodeId: cover.dataset.nodeId, detail: `Covers "${text.dataset.nodeId}"` });
+      }
+    }
+  }
+
+  // Content stays inside the page margins, and clear of edges a platform covers with its UI.
+  // Photos, shapes and dividers may bleed; text, lists and QR codes may not.
+  const m = args.margin * unitScale;
+  for (const el of solid) {
+    const id = el.dataset.nodeId;
+    const content = el.querySelector<HTMLElement>(":scope > .ms-inner") ?? el;
+    const r = content.getBoundingClientRect();
+    const tolM = 0.5 * unitScale;
+    if (r.left < pageRect.left + m - tolM || r.right > pageRect.right - m + tolM || r.top < pageRect.top + m - tolM || r.bottom > pageRect.bottom - m + tolM) {
+      issues.push({ kind: "outside-margin", nodeId: id, detail: `Content runs into the ${args.margin} ${checkPrintSize ? "mm" : "px"} page margin` });
+    }
+    const s = args.safe;
+    if (s) {
+      const hit = [
+        s.top > 0 && r.top < pageRect.top + s.top * unitScale - tolM ? "top" : "",
+        s.bottom > 0 && r.bottom > pageRect.bottom - s.bottom * unitScale + tolM ? "bottom" : "",
+        s.left > 0 && r.left < pageRect.left + s.left * unitScale - tolM ? "left" : "",
+        s.right > 0 && r.right > pageRect.right - s.right * unitScale + tolM ? "right" : "",
+      ].filter(Boolean);
+      if (hit.length) issues.push({ kind: "unsafe-area", nodeId: id, detail: `Sits under the platform's own controls at the ${hit.join(" and ")} of the screen` });
+    }
+  }
+
+  if (checkPrintSize) {
+    // Printed codes under about 20 mm do not scan reliably from a table's distance.
+    for (const svg of Array.from(document.querySelectorAll<SVGElement>(".ms-qr-code"))) {
+      const side = Math.min(svg.getBoundingClientRect().width, svg.getBoundingClientRect().height) / unitScale;
+      if (side < 19.95) {
+        const owner = svg.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
+        issues.push({ kind: "qr-too-small", nodeId: owner, detail: `QR code prints at ${round(side)} mm; it needs at least 20 mm to scan reliably` });
+      }
+    }
+    const walker = document.createTreeWalker(pageEl, NodeFilter.SHOW_TEXT);
+    const flagged = new Set<string>();
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (!t.textContent?.trim()) continue;
+      const parent = t.parentElement!;
+      const pt = parseFloat(getComputedStyle(parent).fontSize) * 0.75;
+      const owner = parent.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId ?? "page";
+      if (pt < 7.95 && !flagged.has(owner)) {
+        flagged.add(owner);
+        issues.push({ kind: "small-type", nodeId: owner, detail: `Text at ${Math.round(pt * 10) / 10} pt is under the 8 pt print minimum` });
+      }
+    }
+  }
+
+  for (const family of families) {
+    if (!document.fonts.check(`16px "${family}"`)) {
+      issues.push({ kind: "font-not-loaded", detail: `Font "${family}" did not load` });
+    }
+  }
+
+  // Fill: placed lists and the column groups holding them, content height over the height given.
+  let fill: number | undefined;
+  for (const el of nodes) {
+    if (el.parentElement?.closest("[data-node-id]")) continue;
+    if (!el.matches(".ms-item-list, .ms-group") || !el.querySelector(".ms-item-list, .ms-items")) continue;
+    const inner = el.querySelector<HTMLElement>(":scope > .ms-inner");
+    if (!inner || el.clientHeight <= 0) continue;
+    fill = Math.max(fill ?? 0, round(inner.getBoundingClientRect().height / el.clientHeight));
+  }
+  return { boxes, issues, fill };
+}
