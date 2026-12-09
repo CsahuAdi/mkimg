@@ -157,7 +157,47 @@ export const QrNode = z.object({
   label: z.string().min(1).optional(),
 });
 
-export const SceneNode = z.discriminatedUnion("type", [ImageNode, TextNode, ItemListNode, ShapeNode, DividerNode, GroupNode, QrNode]);
+const BlockBinding = MenuBinding.refine((b) => /^(content|menu):\/blocks\/[^/]+$/.test(b), 'Figures bind to one block: "content:/blocks/<id>"');
+/** Same as a text node's: the final size range of the figure, in points. */
+const FitRange = z
+  .object({ minPt: z.number().positive(), maxPt: z.number().positive() })
+  .refine((f) => f.minPt <= f.maxPt, "minPt must not exceed maxPt");
+
+/** A key figure, large, with what it counts below it. The figure is set in the display face. */
+export const StatNode = z.object({
+  ...nodeBase,
+  type: z.literal("stat"),
+  bind: BlockBinding,
+  align: z.enum(["start", "center", "end"]).default("start"),
+  fit: FitRange.optional(),
+});
+
+/** Horizontal bars drawn from a chart block: one colour, from a zero baseline, each value at its bar's tip. */
+export const ChartNode = z.object({
+  ...nodeBase,
+  type: z.literal("chart"),
+  bind: BlockBinding,
+  variant: z.enum(["bars"]).default("bars"),
+  showTitle: z.boolean().default(true),
+});
+
+/** A numbered list from a steps block. */
+export const StepsNode = z.object({
+  ...nodeBase,
+  type: z.literal("steps"),
+  bind: BlockBinding,
+  showTitle: z.boolean().default(true),
+});
+
+/** A table from a table block. */
+export const TableNode = z.object({
+  ...nodeBase,
+  type: z.literal("table"),
+  bind: BlockBinding,
+  showTitle: z.boolean().default(true),
+});
+
+export const SceneNode = z.discriminatedUnion("type", [ImageNode, TextNode, ItemListNode, ShapeNode, DividerNode, GroupNode, QrNode, StatNode, ChartNode, StepsNode, TableNode]);
 export type SceneNode = z.infer<typeof SceneNode>;
 export type NodeOf<T extends SceneNode["type"]> = Extract<SceneNode, { type: T }>;
 

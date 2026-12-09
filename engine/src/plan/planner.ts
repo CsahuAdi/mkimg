@@ -6,9 +6,9 @@ import { summarizeSections } from "../compose/content";
 import { FORMATS, type FormatId } from "../compose/formats";
 import type { Issue } from "../export/export";
 import { fitScene, type FitResult } from "../fit/fitter";
-import { isFatalModelError, type StructuredModel, type Usage } from "../llm/model";
+import { isFatalModelError, ModelError, type StructuredModel, type Usage } from "../llm/model";
 import { applySceneOps } from "../patch/apply";
-import { Scene } from "../schema";
+import { blockStrings, Scene } from "../schema";
 import { kindOf } from "../kinds";
 import { getStyle } from "../styles";
 
@@ -55,6 +55,8 @@ export interface PlanAttempt {
   errors: string[];
   /** Layout problems still there after fitting. */
   issues: Issue[];
+  /** The request failed on the way (an overloaded model, a timeout): the model gave no answer. */
+  transport?: boolean;
 }
 
 export interface PlanResult {
@@ -114,7 +116,9 @@ export async function planScene(args: {
     if (!best || severity(result.issues) < severity(best.issues)) best = { ...result, plan, source };
   };
   const done = (usedFallback: boolean): PlanResult => {
-    const first = attempts.find((a) => a.source === "model");
+    // The model's first answer counts; a request that failed in transport (an overloaded model, a
+    // timeout) has no plan, was retried, and says nothing about the planning.
+    const first = attempts.find((a) => a.source === "model" && !a.transport);
     return {
       format,
       style: styleId,
@@ -141,7 +145,9 @@ export async function planScene(args: {
         usage.push(result.usage);
       } catch (err) {
         if (isFatalModelError(err)) throw err;
-        attempts.push({ source: "model", errors: [(err as Error).message], issues: [] });
+        // An answer that could not be used is the model's; anything else never reached it.
+        const answered = err instanceof ModelError || (err as Error).name === "ZodError";
+        attempts.push({ source: "model", errors: [(err as Error).message], issues: [], ...(answered ? {} : { transport: true }) });
         continue;
       }
       const result = await evaluate(plan);
@@ -186,7 +192,8 @@ ${JSON.stringify(
           // Lengths, not words: the planner sizes the layout, it does not write it.
           blocks: brief.menu.blockOrder.map((id) => {
             const b = brief.menu.blocks[id]!;
-            return { type: b.type === "text" ? b.role : b.type, chars: b.text.length };
+            const strings = blockStrings(b);
+            return { type: b.type === "text" ? b.role : b.type, chars: strings.join(" ").length, ...(strings.length > 1 ? { parts: strings.length } : {}) };
           }),
         }
       : {}),

@@ -14,7 +14,7 @@ import { getStyle } from "../styles";
  * the fallback ladder and the fitter. The floor the model's plans must beat. Usage: rules [menu ids...]
  */
 const root = join(import.meta.dirname, "..", "..");
-const menus = process.argv.slice(2).length ? process.argv.slice(2) : ["spice-route", "corner-kettle", "tandoor-lane", "glow-salon", "diwali-sale", "jazz-night", "new-hours"];
+const menus = process.argv.slice(2).length ? process.argv.slice(2) : ["spice-route", "corner-kettle", "tandoor-lane", "glow-salon", "diwali-sale", "jazz-night", "new-hours", "exam-results", "festive-sales", "vaccine-camp"];
 
 await withBrowser(async (browser) => {
   let total = 0;

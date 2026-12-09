@@ -73,7 +73,7 @@ export async function fitScene(browser: Browser, input: RenderInput, options: Fi
   const locked = new Set(Object.entries(scene.nodes).filter(([, n]) => n.userSet.includes("fontSize")).map(([id]) => id));
   const sized = new Set(
     Object.entries(scene.nodes)
-      .filter(([id, n]) => n.type === "text" && n.fit && owner.get(id) === id && !locked.has(id))
+      .filter(([id, n]) => (n.type === "text" || n.type === "stat") && n.fit && owner.get(id) === id && !locked.has(id))
       .map(([id]) => id),
   );
 
@@ -101,7 +101,12 @@ export async function fitScene(browser: Browser, input: RenderInput, options: Fi
     const targetOf = (issue: Issue) => (issue.nodeId ? (owner.get(issue.nodeId) ?? issue.nodeId) : "page");
     const isBody = (id: string) => !sized.has(id) && !locked.has(id);
     const failsFor = async (id: string, kinds = TOO_BIG) => (await issuesOf(kinds)).some((i) => targetOf(i) === id);
-    const bodyFails = async (kinds: Set<Issue["kind"]>) => (await issuesOf(kinds)).some((i) => isBody(targetOf(i)));
+    // A stat's label is body text that grows with the page, so the page grows only while every stat
+    // still fits at its smallest figure.
+    const stats = new Set([...sized].filter((id) => scene.nodes[id]!.type === "stat"));
+    for (const id of stats) state.get(id)!.textScale = 0.5;
+    const holdsPage = (id: string) => isBody(id) || stats.has(id);
+    const bodyFails = async (kinds: Set<Issue["kind"]>) => (await issuesOf(kinds)).some((i) => holdsPage(targetOf(i)));
 
     // 1. Fill: the largest page-wide scale at which all body text fits, but never below print size.
     const floor =
@@ -120,8 +125,9 @@ export async function fitScene(browser: Browser, input: RenderInput, options: Fi
     // 2. Titles and other sized text: the largest size inside their own fit range.
     for (const id of sized) {
       const node = scene.nodes[id]!;
-      if (node.type !== "text" || !node.fit) continue;
-      const rolePt = style.roles[node.role].sizePt * scale;
+      if ((node.type !== "text" && node.type !== "stat") || !node.fit) continue;
+      // A stat's figure is set in the display role.
+      const rolePt = style.roles[node.type === "text" ? node.role : "display"].sizePt * scale;
       // The CSS clamp() holds the size inside the fit range; textScale only has to reach its ends.
       const clampK = (v: number) => Math.min(2, Math.max(0.5, v));
       const kMin = clampK(node.fit.minPt / rolePt);
@@ -138,6 +144,14 @@ export async function fitScene(browser: Browser, input: RenderInput, options: Fi
         st.textScale = round(Math.min(kMin, kMax));
         await tightenLeading(id);
       }
+    }
+
+    // Stats read as a set: they share one size, the largest at which every one of them fits.
+    const statIds = [...stats];
+    if (statIds.length > 1) {
+      const k = Math.min(...statIds.map((id) => state.get(id)!.textScale ?? 1));
+      for (const id of statIds) state.get(id)!.textScale = Math.abs(k - 1) < 0.005 ? undefined : k;
+      log.push(`stats share ${k}×`);
     }
 
     // 3. Nodes that still fail at the page-wide scale: shrink, tighten, reflow, else flag.

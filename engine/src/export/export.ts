@@ -20,7 +20,9 @@ export type IssueKind =
   | "unsafe-area"
   | "missing-glyph"
   | "low-resolution"
-  | "low-contrast";
+  | "low-contrast"
+  | "unknown-number"
+  | "chart-misdrawn";
 
 export interface Issue {
   kind: IssueKind;
@@ -123,7 +125,7 @@ export async function openScenePage(browser: Browser, input: RenderInput, option
     // functions serialised into the page need a no-op version.
     await page.evaluate("globalThis.__name = globalThis.__name || ((fn) => fn)");
     const families = [...new Set([input.style.fonts.display.family, input.style.fonts.body.family])];
-    const args = { unitScale: scale, checkPrintSize: canvas.unit === "mm", families, margin: canvas.grid.margin, safe: canvas.safe ?? null };
+    const args = { unitScale: scale, checkPrintSize: canvas.unit === "mm", families, margin: canvas.grid.margin, safe: canvas.safe ?? null, numbers: contentNumbers(input.menu) };
     return {
       page,
       html,
@@ -203,6 +205,24 @@ export async function exportScene(browser: Browser, input: RenderInput, options:
   }
 }
 
+/** "1,20,000" → "120000", "12.50" → "12.5": one spelling per number, however it is grouped or padded. */
+export function normalizeNumber(token: string): string {
+  return String(Number(token.replace(/,/g, "")));
+}
+
+/** Every number the content document holds, in its written strings and its numeric fields. */
+export function contentNumbers(doc: unknown): string[] {
+  const found = new Set<string>();
+  const walk = (v: unknown) => {
+    if (typeof v === "number") found.add(normalizeNumber(String(v)));
+    else if (typeof v === "string") for (const m of v.matchAll(/\d+(?:[.,]\d+)*/g)) found.add(normalizeNumber(m[0]));
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) if (k !== "history" && k !== "id") walk(x);
+  };
+  walk(doc);
+  return [...found];
+}
+
 /** Runs inside the page. Must not reference anything outside its own body. */
 function measureInPage(args: {
   unitScale: number;
@@ -210,6 +230,8 @@ function measureInPage(args: {
   families: string[];
   margin: number;
   safe: { top: number; right: number; bottom: number; left: number } | null;
+  /** The numbers the content holds, normalised: any other number printed on the page was made up. */
+  numbers: string[];
 }) {
   const { unitScale, checkPrintSize, families } = args;
   const round = (v: number) => Math.round(v * 100) / 100;
@@ -265,7 +287,7 @@ function measureInPage(args: {
   }
 
   // Text, lists and QR codes must not sit on top of each other.
-  const solid = nodes.filter((el) => el.dataset.placement && /ms-(text|item-list|qr)\b/.test(el.className) && !el.parentElement?.closest("[data-node-id]"));
+  const solid = nodes.filter((el) => el.dataset.placement && /ms-(text|item-list|qr|stat|chart|steps|table)\b/.test(el.className) && !el.parentElement?.closest("[data-node-id]"));
   for (let i = 0; i < solid.length; i++) {
     for (let j = i + 1; j < solid.length; j++) {
       const a = solid[i]!.getBoundingClientRect();
@@ -281,7 +303,7 @@ function measureInPage(args: {
   // A photo or shape may sit behind text by design, but one stacked on top hides it: an owner
   // dragging the hero over the dishes must be told. Text is anything readable, nested lists included.
   const covers = nodes.filter((el) => /ms-(image|shape)\b/.test(el.className) && !el.parentElement?.closest("[data-node-id]"));
-  const readable = nodes.filter((el) => /ms-(text|item-list|qr)\b/.test(el.className));
+  const readable = nodes.filter((el) => /ms-(text|item-list|qr|stat|chart|steps|table)\b/.test(el.className));
   for (const cover of covers) {
     const a = cover.getBoundingClientRect();
     for (const text of readable) {
@@ -343,6 +365,47 @@ function measureInPage(args: {
         issues.push({ kind: "small-type", nodeId: owner, detail: `Text at ${Math.round(pt * 10) / 10} pt is under the 8 pt print minimum` });
       }
     }
+  }
+
+  // Every number printed comes from the content: the renderer formats numbers but never makes one up.
+  // Step numbers are drawn by CSS counters, which are not text, so they are not counted.
+  const allowed = new Set(args.numbers);
+  const unknown = new Map<string, Set<string>>();
+  const textWalker = document.createTreeWalker(pageEl, NodeFilter.SHOW_TEXT);
+  for (let t = textWalker.nextNode(); t; t = textWalker.nextNode()) {
+    const parent = t.parentElement;
+    if (!parent || parent.closest("svg, [aria-hidden='true']")) continue;
+    for (const m of (t.textContent ?? "").matchAll(/\d+(?:[.,]\d+)*/g)) {
+      const n = String(Number(m[0].replace(/,/g, "")));
+      if (allowed.has(n)) continue;
+      const owner = parent.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId ?? "page";
+      if (!unknown.has(owner)) unknown.set(owner, new Set());
+      unknown.get(owner)!.add(m[0]);
+    }
+  }
+  for (const [owner, found] of unknown) {
+    issues.push({ kind: "unknown-number", nodeId: owner, detail: `Prints ${[...found].map((n) => `"${n}"`).join(", ")}, which the content does not have` });
+  }
+
+  // A bar's length is its value's share of the largest, from a shared zero baseline.
+  for (const chart of Array.from(document.querySelectorAll<HTMLElement>(".ms-chart"))) {
+    const owner = chart.dataset.nodeId;
+    const bars = Array.from(chart.querySelectorAll<HTMLElement>(".ms-bar"));
+    const widths = bars.map((b) => b.getBoundingClientRect().width);
+    const lefts = bars.map((b) => b.getBoundingClientRect().left);
+    const values = bars.map((b) => Number(b.dataset.value));
+    const maxV = Math.max(...values);
+    const maxW = Math.max(...widths);
+    const problems: string[] = [];
+    if (lefts.some((l) => Math.abs(l - lefts[0]!) > 0.5)) problems.push("the bars do not start from one baseline");
+    if (maxV > 0 && maxW > 0) {
+      bars.forEach((_, i) => {
+        const expected = (values[i]! / maxV) * maxW;
+        if (Math.abs(widths[i]! - expected) > Math.max(1, maxW * 0.01)) problems.push(`bar ${i + 1} is ${round(widths[i]! / maxW * 100)}% of the longest, not ${round((values[i]! / maxV) * 100)}%`);
+      });
+    }
+    if (maxW < 1 && maxV > 0) problems.push("the bars have no length");
+    if (problems.length) issues.push({ kind: "chart-misdrawn", nodeId: owner, detail: problems.join("; ") });
   }
 
   for (const family of families) {

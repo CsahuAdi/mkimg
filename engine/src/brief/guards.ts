@@ -46,6 +46,50 @@ function missingWords(value: string, src: Source): string[] {
 const DIET_MARK = /(?:\bnon[\s-]?veg\b|\bveg(?:etarian|an)?\b|\bnv\b|\beggless\b|\bjain\b|\(v\)|\(nv\)|\(e\)|🟢|🔴|🟤|🟩|🟥|🟫)/iu;
 const DESCRIPTION_ASK = /\bdescri(?:be|ption|ptions)\b/i;
 
+/**
+ * A figure's numbers come from the input, and a bar's printed figure is the number its length is
+ * drawn from, so the chart cannot show one figure and draw another.
+ */
+function figureErrors(block: BriefDraft["blocks"][number], src: Source, words: (what: string, value: string | null) => void): string[] {
+  const errors: string[] = [];
+  const t = block.type;
+  if (t !== "stat" && block.value) errors.push(`Only a stat takes a value; the ${t} line "${block.text}" has one`);
+  if (t !== "chart" && block.rows.length) errors.push(`Only a chart takes rows; the ${t} line "${block.text}" has some`);
+  if (t !== "steps" && block.items.length) errors.push(`Only steps take items; the ${t} line "${block.text}" has some`);
+  if (t !== "table" && (block.head.length || block.cells.length)) errors.push(`Only a table takes head and cells; the ${t} line "${block.text}" has them`);
+  if (t === "stat") {
+    if (!block.value?.trim()) errors.push(`The stat "${block.text}" has no value; give the figure as the input writes it`);
+    else words(`The figure for "${block.text}"`, block.value);
+    if (!block.text.trim()) errors.push(`The stat "${block.value}" needs text: what it counts, as the input writes it`);
+  }
+  if (t === "chart") {
+    if (block.rows.length < 2) errors.push(`The chart "${block.text}" needs at least two rows; one figure is a stat`);
+    for (const row of block.rows) {
+      words(`The chart label`, row.label);
+      if (!src.numbers.has(row.value)) errors.push(`Chart value ${row.value} for "${row.label}" is not in the input; use only figures the input gives`);
+      if (row.value < 0) errors.push(`Chart value ${row.value} for "${row.label}" is negative; bars start from zero`);
+      if (row.shown) {
+        words(`The chart figure for "${row.label}"`, row.shown);
+        if (!numbersIn(row.shown).has(row.value)) errors.push(`"${row.label}" shows "${row.shown}" but its bar is drawn from ${row.value}; value must be the number in shown`);
+      }
+    }
+  }
+  if (t === "steps") {
+    if (block.items.length < 2) errors.push(`Steps need at least two items; "${block.text}" has ${block.items.length}`);
+    block.items.forEach((item, i) => words(`Step ${i + 1}`, item));
+  }
+  if (t === "table") {
+    if (!block.head.length) errors.push(`The table "${block.text}" needs column headings`);
+    block.head.forEach((h) => words("The table heading", h));
+    block.cells.forEach((row, i) => {
+      if (row.cells.length !== block.head.length) errors.push(`Table row ${i + 1} has ${row.cells.length} cells; the table has ${block.head.length} columns`);
+      row.cells.forEach((c) => words(`A cell in table row ${i + 1}`, c));
+    });
+    if (!block.cells.length) errors.push(`The table "${block.text}" has no rows`);
+  }
+  return errors;
+}
+
 export function checkDraft(draft: BriefDraft, src: Source): string[] {
   const errors: string[] = [];
   const words = (what: string, value: string | null) => {
@@ -64,6 +108,7 @@ export function checkDraft(draft: BriefDraft, src: Source): string[] {
   if (!poster && draft.blocks.length) errors.push(`A ${draft.kind} has no blocks; put its lines in tagline or notes, and leave blocks empty`);
   for (const block of draft.blocks) {
     words(`The ${block.type} line`, block.text);
+    errors.push(...figureErrors(block, src, words));
     if (block.url && !src.text.includes(block.url)) errors.push(`URL "${block.url}" is not in the input`);
     if (block.url && block.type !== "cta") errors.push(`Only a cta line takes a URL; the ${block.type} line "${block.text}" has one`);
     if (block.date && block.type !== "when") errors.push(`Only a when line takes a date; the ${block.type} line "${block.text}" has one`);
@@ -72,7 +117,10 @@ export function checkDraft(draft: BriefDraft, src: Source): string[] {
   const headlines = draft.blocks.filter((b) => b.type === "headline").length;
   const offers = draft.blocks.filter((b) => b.type === "offer").length;
   if (poster && headlines > 1) errors.push(`A poster has at most one headline line; this one has ${headlines}`);
-  if (poster && draft.blocks.length && headlines === 0 && offers === 0) errors.push("A poster needs a headline line, or an offer line that carries it");
+  const figures = draft.blocks.filter((b) => b.type === "stat" || b.type === "chart" || b.type === "steps" || b.type === "table").length;
+  if (poster && draft.blocks.length && headlines === 0 && offers === 0 && figures === 0) errors.push("A poster needs a headline line, or an offer line that carries it");
+  if (draft.kind === "stats" && !draft.blocks.some((b) => b.type === "stat")) errors.push("A stats poster needs stat blocks, one per key figure; or choose another kind");
+  if (draft.kind === "chart" && !draft.blocks.some((b) => b.type === "chart")) errors.push("A chart poster needs a chart block; or choose another kind");
   if (draft.writeDescriptions && !DESCRIPTION_ASK.test(src.text)) {
     errors.push("writeDescriptions is true but the owner did not ask for descriptions; set it to false and keep only descriptions the input has");
   }

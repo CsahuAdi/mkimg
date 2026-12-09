@@ -8,6 +8,7 @@ import { FREE_TIER } from "../llm/limits";
 import { isCredentialsError, isQuotaExhausted, RecordingModel, ScriptedModel, SIGN_IN_HELP, type StructuredModel, type Usage } from "../llm/model";
 import { compose, type ComposeResult } from "../pipeline";
 import { layoutIssues } from "../plan/planner";
+import { blockStrings } from "../schema";
 
 /**
  * The Phase 1 gate, and step B's per kind: runs every input in testset/inputs through brief, plan
@@ -200,8 +201,8 @@ function toRow(id: string, result: ComposeResult, expect: Expectation): Row {
     const norm = (t: string) => t.trim().toLowerCase().replace(/\s+/g, " ");
     for (const [type, text] of Object.entries(expect.lines ?? {})) {
       const found = Object.values(brief.menu.blocks).filter((b) => (b.type === "text" ? b.role : b.type) === type);
-      if (!found.some((b) => norm(b.text).includes(norm(text)))) {
-        errors.push(`${type} line ${found.length ? found.map((b) => `"${b.text}"`).join(", ") : "missing"}, expected "${text}"`);
+      if (!found.some((b) => norm(blockStrings(b).join(" ")).includes(norm(text)))) {
+        errors.push(`${type} line ${found.length ? found.map((b) => `"${blockStrings(b).join(" · ")}"`).join(", ") : "missing"}, expected "${text}"`);
       }
     }
     if (expect.url && brief.menuUrl !== expect.url) errors.push(`QR link ${brief.menuUrl ?? "none"}, expected ${expect.url}`);

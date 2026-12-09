@@ -41,7 +41,7 @@ export type Section = z.infer<typeof Section>;
  * What a project is: the kind decides the words the app uses, the compositions that apply and
  * what the brief parser looks for. List kinds are carried by sections and items; poster kinds by blocks.
  */
-export const CONTENT_KINDS = ["menu", "price-list", "offer", "event", "announcement"] as const;
+export const CONTENT_KINDS = ["menu", "price-list", "offer", "event", "announcement", "stats", "chart"] as const;
 export const ContentKind = z.enum(CONTENT_KINDS);
 export type ContentKind = z.infer<typeof ContentKind>;
 
@@ -60,6 +60,30 @@ export const Block = z.discriminatedUnion("type", [
   z.object({ type: z.literal("place"), text: z.string().min(1) }),
   /** A call to action; its URL, if any, becomes the QR code. */
   z.object({ type: z.literal("cta"), text: z.string().min(1), url: z.url().optional() }),
+  /** A key figure: the number as the owner wrote it ("2.4 lakh", "98%"), and what it counts (`text`). */
+  z.object({ type: z.literal("stat"), value: z.string().min(1).max(16), text: z.string().min(1) }),
+  /**
+   * A bar chart, drawn from the data and never from a picture of one. `text` is its title; each row's
+   * `value` sets the bar's length from zero, and `shown`, if the owner wrote the figure another way
+   * ("₹1.2L", "45%"), is what prints at the bar's tip.
+   */
+  z.object({
+    type: z.literal("chart"),
+    text: z.string().min(1).optional(),
+    rows: z
+      .array(z.object({ label: z.string().min(1), value: z.number().nonnegative(), shown: z.string().min(1).max(16).optional() }))
+      .min(2)
+      .max(12),
+  }),
+  /** Numbered steps, in order; `text` is the title above them. The numbers are drawn, not written. */
+  z.object({ type: z.literal("steps"), text: z.string().min(1).optional(), items: z.array(z.string().min(1)).min(2).max(10) }),
+  /** A small table such as a timetable or a comparison; `text` is its title. Every row has one cell per heading. */
+  z.object({
+    type: z.literal("table"),
+    text: z.string().min(1).optional(),
+    head: z.array(z.string().min(1)).min(1).max(6),
+    rows: z.array(z.array(z.string())).min(1).max(20),
+  }),
 ]);
 export type Block = z.infer<typeof Block>;
 
@@ -87,8 +111,13 @@ export const MenuDocument = z
     for (const blockId of menu.blockOrder) {
       if (!menu.blocks[blockId]) ctx.addIssue({ code: "custom", path: ["blockOrder"], message: `Unknown block "${blockId}"` });
     }
-    for (const blockId of Object.keys(menu.blocks)) {
+    for (const [blockId, block] of Object.entries(menu.blocks)) {
       if (!menu.blockOrder.includes(blockId)) ctx.addIssue({ code: "custom", path: ["blocks", blockId], message: `Block "${blockId}" is missing from blockOrder` });
+      if (block.type === "table") {
+        block.rows.forEach((row, i) => {
+          if (row.length !== block.head.length) ctx.addIssue({ code: "custom", path: ["blocks", blockId, "rows", i], message: `Row ${i + 1} has ${row.length} cells; the table has ${block.head.length} columns` });
+        });
+      }
     }
     const seen = new Map<string, string>();
     for (const sectionId of menu.sectionOrder) {
@@ -123,3 +152,19 @@ export type MenuDocumentInput = z.input<typeof MenuDocument>;
 /** The general name: a menu is one kind of content document. */
 export const ContentDocument = MenuDocument;
 export type ContentDocument = MenuDocument;
+
+/** Every string a block prints, in reading order: its title or line, then its figures, steps or cells. */
+export function blockStrings(block: Block): string[] {
+  switch (block.type) {
+    case "stat":
+      return [block.value, block.text];
+    case "chart":
+      return [...(block.text ? [block.text] : []), ...block.rows.flatMap((r) => [r.label, r.shown ?? String(r.value)])];
+    case "steps":
+      return [...(block.text ? [block.text] : []), ...block.items];
+    case "table":
+      return [...(block.text ? [block.text] : []), ...block.head, ...block.rows.flat().filter(Boolean)];
+    default:
+      return [block.text];
+  }
+}

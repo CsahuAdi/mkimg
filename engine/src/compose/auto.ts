@@ -114,7 +114,8 @@ function defaultPosterPlan(menu: MenuDocument, format: FormatId, style: string, 
   const busy = Boolean(parts.offer) && sections.length > 0 && parts.details.length > 1;
   const allowed = compositionsFor(format, style, "poster");
   // A sale leads with its offer on a band; other posters with a photo unless the page is busy.
-  const crowded = busy && (format === "table-tent" || format === "instagram-post");
+  // Figures carry a page of their own: a photo beside them only takes their room.
+  const crowded = (busy && (format === "table-tent" || format === "instagram-post")) || parts.figures.length > 0;
   const composition = opts.composition ?? (menu.kind === "offer" && parts.offer ? "poster-band" : crowded ? "poster-type" : "poster-photo");
   const k = sections.length > 1 && FORMATS[format].maxColumns > 1 ? 2 : 1;
   return {

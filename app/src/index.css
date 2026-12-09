@@ -108,6 +108,17 @@ p { margin: 0; }
 .block-row { display: flex; flex-direction: column; padding: 2px 2px 6px; }
 .block-row > span { font-size: 11px; padding: 0 7px; }
 .block-row .link-field { font-size: 12px; color: var(--text-2); }
+.block-row.figure { gap: 2px; }
+.block-row.figure > .btn { align-self: flex-start; margin: 2px 7px 0; }
+.figure-value { font-size: 18px; font-weight: 600; }
+.figure-line { display: flex; align-items: center; gap: 4px; }
+.figure-line .inline:first-of-type { flex: 1; }
+.figure-line .price { width: 84px; flex: none; }
+.figure-line .step-no { width: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+.figure-line .remove, .figure-table .remove { visibility: hidden; border: 0; background: none; color: var(--text-3); cursor: pointer; font-size: 16px; }
+.figure-line:hover .remove, .figure-table:hover .remove { visibility: visible; }
+.figure-table { display: grid; gap: 0 2px; align-items: center; }
+.figure-table .figure-head { font-weight: 600; font-size: 12px; }
 .row .inline.price { text-align: right; font-variant-numeric: tabular-nums; }
 .row .remove { visibility: hidden; border: 0; background: none; color: var(--text-3); cursor: pointer; font-size: 16px; }
 .row:hover .remove { visibility: visible; }

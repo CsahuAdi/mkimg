@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "vaccine-camp",
+  "kind": "announcement",
+  "title": "Arogya Family Clinic",
+  "currency": "INR",
+  "sectionOrder": [],
+  "sections": {},
+  "items": {},
+  "notes": [],
+  "blocks": {
+    "headline": { "type": "text", "role": "headline", "text": "Free flu shots this week" },
+    "how": {
+      "type": "steps",
+      "text": "How to get yours",
+      "items": ["Book a slot on WhatsApp at 98200 41177", "Bring any photo ID", "Wait 15 minutes after the shot"]
+    },
+    "times": {
+      "type": "table",
+      "text": "Camp timings",
+      "head": ["Day", "Morning", "Evening"],
+      "rows": [
+        ["Mon to Fri", "9 to 12", "5 to 8"],
+        ["Saturday", "9 to 1", "Closed"]
+      ]
+    },
+    "where": { "type": "place", "text": "Shop 4, Lake View Road, Kandivali West" },
+    "fine": { "type": "text", "role": "fine-print", "text": "For adults and children over 6 months." }
+  },
+  "blockOrder": ["headline", "how", "times", "where", "fine"]
+}

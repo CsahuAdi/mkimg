@@ -141,5 +141,35 @@
     "formats": [
       "instagram-post"
     ]
+  },
+  "k09-ngo-year-in-numbers": {
+    "kind": "stats",
+    "lines": {
+      "stat": "1,84,000"
+    },
+    "formats": [
+      "instagram-post"
+    ],
+    "url": "https://annapurnatrust.org/give"
+  },
+  "k10-gym-membership-chart": {
+    "kind": "chart",
+    "lines": {
+      "chart": "525",
+      "headline": "525 strong"
+    },
+    "formats": [
+      "instagram-story"
+    ]
+  },
+  "k11-exam-form-steps": {
+    "kind": "announcement",
+    "lines": {
+      "steps": "passport photos",
+      "table": "commerce"
+    },
+    "formats": [
+      "a5-card"
+    ]
   }
 }

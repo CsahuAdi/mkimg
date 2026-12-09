@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "exam-results",
+  "kind": "stats",
+  "title": "Saraswati Coaching Centre",
+  "currency": "INR",
+  "sectionOrder": [],
+  "sections": {},
+  "items": {},
+  "notes": [],
+  "blocks": {
+    "kicker": { "type": "text", "role": "kicker", "text": "Board results 2026" },
+    "headline": { "type": "text", "role": "headline", "text": "Our students did it again" },
+    "students": { "type": "stat", "value": "412", "text": "students appeared" },
+    "pass": { "type": "stat", "value": "98.6%", "text": "passed" },
+    "above95": { "type": "stat", "value": "37", "text": "scored above 95%" },
+    "toppers": { "type": "stat", "value": "12", "text": "district toppers" },
+    "thanks": { "type": "text", "role": "body", "text": "Thank you to every parent and teacher who believed in them." },
+    "cta": { "type": "cta", "text": "Admissions open for 2027", "url": "https://saraswaticoaching.in/admissions" }
+  },
+  "blockOrder": ["kicker", "headline", "students", "pass", "above95", "toppers", "thanks", "cta"]
+}

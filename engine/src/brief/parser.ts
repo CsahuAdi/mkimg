@@ -2,7 +2,7 @@ import { isFatalModelError, type StructuredModel, type Usage } from "../llm/mode
 import { formatLabel, KINDS } from "../kinds";
 import { CONTENT_KINDS, MenuDocument, type Block, type MenuDocument as Menu } from "../schema";
 import { checkDraft, source } from "./guards";
-import { BriefDraft, UNTITLED, type Brief } from "./schema";
+import { BriefDraft, FIGURE_TYPES, UNTITLED, type Brief } from "./schema";
 
 const KIND_LINES = CONTENT_KINDS.map((k) => `- ${k}: ${KINDS[k].summary}`).join("\n");
 
@@ -23,7 +23,7 @@ Content
 - Items the input lists under no heading go in a section named exactly "Menu", which prints without a heading. With no headings at all, that is the only section. Items set apart after the last headed section (a blank line, then a different kind of item) get their own "Menu" section there; never file them under a heading they do not belong to, and never make up a heading. Keep the input's order.
 - notes are lines from the input that apply to the whole list: taxes, allergens, timings, service charge.
 
-Posters (offer, event, announcement)
+Posters (offer, event, announcement, stats, chart)
 - blocks hold the poster's lines in reading order, each copied from the input:
   - headline: the main line; at most one. Use the input's own main line; if it has none, use its key phrase as written (such as "Diwali sale"). An offer whose deal is the whole message may have no headline: the offer line carries it.
   - kicker: a short line above the headline, such as "Live music" or "Now open".
@@ -33,6 +33,14 @@ Posters (offer, event, announcement)
   - body: other supporting lines.
   - cta: what to do next ("Book at the counter", "Call 98450 12345"). Set url only to a URL the input gives; it prints as a QR code, so leave the URL itself out of the text.
   - fine-print: terms and conditions.
+- Figures, on any poster kind (stats and chart posters are built around them). Copy every figure as written; never compute, total, convert, round or estimate one:
+  - A measure repeated across months, places or options (members each month, sales by store) is one chart, never a stat per row. Stats are separate figures that each count something different.
+  - stat: one key figure. value is the figure as the input writes it ("412", "98.6%", "₹2.4 lakh"); text is what it counts, as written ("students appeared"). A stats poster has two to six.
+  - chart: figures to compare as bars. text is its title from the input, or empty. Each row: label as written; value the bare number as the input writes it (1.2 for "₹1.2L"); shown the figure as written when it differs from the bare number ("₹1.2L", "45%"), else null. One unit for all rows; at least two rows.
+  - steps: steps in order. items are the steps as written, without their numbers; text is a title from the input, or empty.
+  - table: rows and columns the input gives, such as a timetable or a comparison. head is the column headings; cells holds each row, one cell per heading (an empty string where the input leaves a gap). text is a title, or empty.
+  - A line that introduces a figure ("Last dates:", "How to apply") is that figure's text, not a body line.
+  - Leave the figure fields empty or null on every other block.
 - A line goes in one place only: as a block, or as the business name or tagline, not both.
 - Products with prices on a poster go in sections as usual; otherwise sections is empty.
 - For menu and price-list, blocks is empty.
@@ -69,7 +77,7 @@ export async function parseBrief(model: StructuredModel, input: string, options:
     let draft: BriefDraft;
     try {
       const result = await model.generate({ task: "brief", system: BRIEF_SYSTEM, user, schema: BriefDraft, effort: "low" });
-      draft = result.output;
+      draft = settleKind(result.output);
       usage.push(result.usage);
     } catch (err) {
       if (isFatalModelError(err)) throw err;
@@ -109,6 +117,56 @@ ${input}
 type Converted = { ok: true; value: Brief } | { ok: false; errors: string[] };
 
 /** Builds the ID-keyed menu document and fills defaults, stating each default as an assumption. */
+/**
+ * A stats poster is made of stats and a chart poster of a chart: when the blocks say one and the
+ * kind says the other, the blocks win. The kind only names the design; the content is what prints.
+ */
+export function settleKind(draft: BriefDraft): BriefDraft {
+  const has = (type: string) => draft.blocks.some((b) => b.type === type);
+  if (draft.kind === "stats" && !has("stat") && has("chart")) draft = { ...draft, kind: "chart" };
+  else if (draft.kind === "chart" && !has("chart") && has("stat")) draft = { ...draft, kind: "stats" };
+  return titleFigures(draft);
+}
+
+/**
+ * A line that introduces a figure ("Last dates:") is the figure's title: printed as a body line it
+ * would sit apart from the table it names. Only a line ending in a colon, right before an untitled
+ * chart, steps or table, and its words stay as written.
+ */
+function titleFigures(draft: BriefDraft): BriefDraft {
+  const blocks: BriefDraft["blocks"] = [];
+  for (const b of draft.blocks) {
+    const prev = blocks[blocks.length - 1];
+    if ((b.type === "chart" || b.type === "steps" || b.type === "table") && !b.text.trim() && prev?.type === "body" && /:\s*$/.test(prev.text)) {
+      blocks[blocks.length - 1] = { ...b, text: prev.text.trim().replace(/\s*:$/, "") };
+      continue;
+    }
+    blocks.push(b);
+  }
+  return blocks.length === draft.blocks.length ? draft : { ...draft, blocks };
+}
+
+/** A stat, chart, steps or table block from its draft, or undefined for a line of text. Empty parts are dropped. */
+function figureBlock(b: BriefDraft["blocks"][number], text: string): Block | undefined {
+  const title = text ? { text } : {};
+  switch (b.type) {
+    case "stat":
+      return b.value?.trim() ? { type: "stat", value: b.value.trim(), text } : undefined;
+    case "chart":
+      return {
+        type: "chart",
+        ...title,
+        rows: b.rows.map((r) => ({ label: r.label.trim(), value: r.value, ...(r.shown?.trim() ? { shown: r.shown.trim() } : {}) })),
+      };
+    case "steps":
+      return { type: "steps", ...title, items: b.items.map((t) => t.trim()).filter(Boolean) };
+    case "table":
+      return { type: "table", ...title, head: b.head.map((h) => h.trim()), rows: b.cells.map((r) => r.cells.map((c) => c.trim())) };
+    default:
+      return undefined;
+  }
+}
+
 export function toBrief(draft: BriefDraft): Converted {
   const assumptions = [...draft.assumptions];
   const spec = KINDS[draft.kind];
@@ -159,13 +217,16 @@ export function toBrief(draft: BriefDraft): Converted {
   const blockIds = new Set<string>();
   for (const b of draft.blocks) {
     const text = b.text.trim();
-    if (!text) continue;
+    const figure = figureBlock(b, text);
+    // A figure with nothing in it, or a line with no words, is left out.
+    if ((FIGURE_TYPES as readonly string[]).includes(b.type) ? !figure : !text) continue;
     const id = unique(b.type, "block", blockIds);
     blockOrder.push(id);
-    if (b.type === "offer" || b.type === "place") blocks[id] = { type: b.type, text };
+    if (figure) blocks[id] = figure;
+    else if (b.type === "offer" || b.type === "place") blocks[id] = { type: b.type, text };
     else if (b.type === "when") blocks[id] = { type: "when", text, ...(b.date && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? { date: b.date } : {}) };
     else if (b.type === "cta") blocks[id] = { type: "cta", text, ...(b.url && URL.canParse(b.url) ? { url: b.url } : {}) };
-    else blocks[id] = { type: "text", role: b.type, text };
+    else if (b.type === "headline" || b.type === "kicker" || b.type === "body" || b.type === "fine-print") blocks[id] = { type: "text", role: b.type, text };
   }
 
   if (draft.questions.length === 0) {

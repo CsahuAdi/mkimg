@@ -1,6 +1,7 @@
 import * as z from "zod";
 import type { MenuDocument, SceneInput, SceneNode, Slot, TypeRoleName } from "../schema";
 import type { StyleDefinition } from "../styles";
+import { FIGURE_GAP_PT } from "../renderer/css";
 import { splitColumns, summarizeSections } from "./content";
 import { kindOf } from "../kinds";
 import { canvasFor, FORMATS, type FormatId, type FormatSpec } from "./formats";
@@ -185,14 +186,23 @@ export interface PosterParts {
   cta?: string;
   /** Fine print, then any further calls to action, as small type at the foot. */
   fine: string[];
+  /** Stats (all of them, together, where the first stood), charts, steps and tables, in the owner's order. */
+  figures: Figure[];
 }
 
+export type Figure = { type: "stats"; ids: string[] } | { type: "chart" | "steps" | "table"; id: string };
+
 export function posterParts(doc: MenuDocument): PosterParts {
-  const parts: PosterParts = { kickers: [], details: [], fine: [] };
+  const parts: PosterParts = { kickers: [], details: [], fine: [], figures: [] };
   for (const id of doc.blockOrder) {
     const b = doc.blocks[id];
     if (!b) continue;
-    if (b.type === "text" && b.role === "headline" && !parts.headline) parts.headline = id;
+    if (b.type === "stat") {
+      const stats = parts.figures.find((f) => f.type === "stats");
+      if (stats && stats.type === "stats") stats.ids.push(id);
+      else parts.figures.push({ type: "stats", ids: [id] });
+    } else if (b.type === "chart" || b.type === "steps" || b.type === "table") parts.figures.push({ type: b.type, id });
+    else if (b.type === "text" && b.role === "headline" && !parts.headline) parts.headline = id;
     else if (b.type === "text" && b.role === "kicker") parts.kickers.push(id);
     else if (b.type === "text" && b.role === "fine-print") parts.fine.push(id);
     else if (b.type === "offer" && !parts.offer) parts.offer = id;
@@ -213,7 +223,8 @@ interface Segment {
   floor?: number;
   /**
    * Gives up rows before the others when the page is crowded, and takes spare rows after them:
-   * a photo (2) first, then other text (0), and the headline and offer (-1) last.
+   * a photo (2) first, then other text (0), the headline and offer (-1), and a stat poster's stats or
+   * a chart's bars (-2) last.
    */
   yields?: number;
   place(rows: [number, number]): void;
@@ -244,7 +255,7 @@ function stackSegments(segments: Segment[], rows: [number, number]): void {
   // Spare rows go toward each segment's growth target in the yields order (headline and offer, then
   // other text, then photos), in proportion to what each lacks.
   let spare = Math.max(0, total - mins.reduce((a, b) => a + b, 0));
-  for (const level of [-1, 0, 1, 2]) {
+  for (const level of [-2, -1, 0, 1, 2]) {
     const lack = segments.map((s, i) => ((s.yields ?? 0) === level ? Math.max(0, (s.want ?? 0) - mins[i]!) : 0));
     const lackSum = lack.reduce((a, b) => a + b, 0);
     if (lackSum === 0 || spare === 0) continue;
@@ -412,6 +423,7 @@ function poster(ctx: BuildContext, opts: { photo: boolean; align: "start" | "cen
       },
     });
   }
+  for (const figure of parts.figures) segments.push(figureSegment(ctx, nodes, figure, rowsFor, align));
   const qrCells = ctx.plan.qr && ctx.qrUrl ? QR_CELLS[ctx.format.id] : undefined;
   // With no item list or QR code between them, the details and the call to action share one slot,
   // so the page's type scale is held by their total height rather than by the tighter of two slots.
@@ -497,6 +509,84 @@ function poster(ctx: BuildContext, opts: { photo: boolean; align: "start" | "cen
   }
   stackSegments(segments, usableRows(ctx.format));
   return nodes;
+}
+
+/**
+ * The rows a figure needs and where its nodes go. Stats sit side by side in cells, two or three to a
+ * row; a chart, steps or a table takes the full width. Each keeps the rows its content needs at the
+ * base size, as a list does, and grows into spare rows.
+ */
+function figureSegment(ctx: BuildContext, nodes: Record<string, SceneNodeInput>, figure: Figure, rowsFor: ReturnType<typeof posterRows>, align: "start" | "center"): Segment {
+  const doc = ctx.menu;
+  const { canvas, baseScale } = ctx.format;
+  const g = canvas.grid;
+  const full: [number, number] = [1, g.cols];
+  const grow = kindOf(doc).typeGrow;
+  const body = ctx.style.roles.body.sizePt * baseScale;
+  const titleH = (text: string | undefined, k: number) => (text ? rowsFor.height("label", [text], { sizePt: ctx.style.list.sectionTitle.sizePt * baseScale * k }) + 6 * k * rowsFor.unitsPerPt : 0);
+  // On a stat poster or a chart the figure is the point: it gives up rows after the headline, and takes them first.
+  const lead = (doc.kind === "stats" && figure.type === "stats") || (doc.kind === "chart" && figure.type === "chart");
+  const sized = (min: number, want: number, place: (rows: [number, number]) => void): Segment => ({ min, want: Math.max(min, want), floor: min, weight: 3, yields: lead ? -2 : 0, place });
+  // Every figure keeps a gap above it (FIGURE_GAP_PT at the page's type scale).
+  const gap = (k: number) => FIGURE_GAP_PT * baseScale * k * rowsFor.unitsPerPt;
+
+  if (figure.type === "stats") {
+    const widthPt = (canvas.w - 2 * g.margin) / rowsFor.unitsPerPt;
+    const n = figure.ids.length;
+    // Four go in one row on a wide page, two by two on a tall or narrow one.
+    const stats = figure.ids.map((id) => doc.blocks[id] as Extract<MenuDocument["blocks"][string], { type: "stat" }>);
+    const chars = Math.max(...stats.map((b) => b.value.length));
+    const wide = widthPt >= 600 && canvas.w >= canvas.h * 0.9 && chars <= 6;
+    const perRow = n === 4 ? (wide ? 4 : 2) : Math.min(n, widthPt >= 300 ? 3 : 2);
+    const lines = Math.ceil(n / perRow);
+    const spans = splitColumns(g.cols, Array.from({ length: perRow }, () => 1));
+    const display = ctx.style.roles.display.sizePt * baseScale;
+    // The figure's largest size: as big as a headline, but its longest figure must fit its cell.
+    const cellPt = (widthPt - (perRow - 1) * (g.gutter / rowsFor.unitsPerPt)) / perRow;
+    const maxPt = round1(Math.min(display * HEADLINE_MAX[ctx.format.id] * 0.9, cellPt / (chars * 0.62)));
+    const minPt = round1(Math.min(maxPt, display * 0.5));
+    // Each row of stats is its own slot, so each is rounded up to whole grid rows on its own.
+    const lineRows = (valuePt: number, k: number) =>
+      Array.from({ length: lines }, (_, r) => {
+        const row = stats.slice(r * perRow, (r + 1) * perRow);
+        const label = Math.max(...row.map((b) => rowsFor.height("body", [b.text], { sizePt: body * 1.05 * k, widthShare: 1 / perRow })));
+        return rowsFor.rows(gap(k) + valuePt * rowsFor.unitsPerPt + 4 * baseScale * k * rowsFor.unitsPerPt + label);
+      });
+    const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+    return sized(sum(lineRows(minPt, 1)), sum(lineRows(maxPt * 0.85, grow)), (rows) => {
+      // Rows go to each line of stats in proportion to what it needs.
+      const need = lineRows(minPt, 1);
+      const total = rows[1] - rows[0] + 1;
+      const starts = need.map((_, r) => rows[0] + Math.floor((total * sum(need.slice(0, r))) / sum(need)));
+      figure.ids.forEach((id, i) => {
+        const r = Math.floor(i / perRow);
+        const from = starts[r]!;
+        const to = r + 1 < lines ? starts[r + 1]! - 1 : rows[1];
+        nodes[`block-${id}`] = { type: "stat", bind: `content:/blocks/${id}`, align, slot: slot(spans[i % perRow]!, [from, Math.max(from, to)]), fit: { minPt, maxPt } };
+      });
+    });
+  }
+
+  const id = figure.id;
+  const block = doc.blocks[id]!;
+  const nodeId = `block-${id}`;
+  const place = (rows: [number, number]) => (nodes[nodeId] = { type: figure.type, bind: `content:/blocks/${id}`, slot: slot(full, rows), valign: "center" } as SceneNodeInput);
+  if (block.type === "chart") {
+    const height = (k: number) =>
+      gap(k) + titleH(block.text, k) + rowsFor.height("body", block.rows.map((r) => r.label), { sizePt: body * 1.15 * k, widthShare: 0.4, gapLines: 0.35 });
+    return sized(rowsFor.rows(height(1)), rowsFor.rows(height(grow)), place);
+  }
+  if (block.type === "steps") {
+    const height = (k: number) => gap(k) + titleH(block.text, k) + rowsFor.height("body", block.items, { sizePt: body * 1.2 * k, widthShare: 0.85, gapLines: 0.45 });
+    return sized(rowsFor.rows(height(1)), rowsFor.rows(height(grow)), place);
+  }
+  if (block.type === "table") {
+    const cols = block.head.length;
+    const rowH = (cells: string[], k: number) => Math.max(...cells.map((c) => rowsFor.height("body", [c || " "], { sizePt: body * 1.1 * k, widthShare: 1 / cols }))) + 8 * k * rowsFor.unitsPerPt;
+    const height = (k: number) => gap(k) + titleH(block.text, k) + rowH(block.head, k) + block.rows.reduce((h, r) => h + rowH(r, k), 0);
+    return sized(rowsFor.rows(height(1)), rowsFor.rows(height(grow)), place);
+  }
+  throw new Error(`Block "${id}" is not a ${figure.type}`);
 }
 
 export const COMPOSITIONS: Record<CompositionId, Composition> = {
@@ -662,7 +752,7 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     id: "poster-type",
     layout: "poster",
     description:
-      "Typographic poster with no photo: the business name, a very large headline, the offer in the accent colour, then details, an optional short list, the call to action and fine print, all centred. Loud and direct; for sales and announcements with little to show.",
+      "Typographic poster with no photo: the business name, a very large headline, the offer in the accent colour, then details, an optional short list, the call to action and fine print, all centred. Loud and direct; for sales and announcements with little to show, and for stats, charts, steps and tables, which need the page.",
     formats: ["a4-menu", "a5-card", "table-tent", "instagram-post", "instagram-story"],
     styles: ALL_STYLES,
     minColumns: 0,
@@ -686,7 +776,7 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     id: "poster-photo",
     layout: "poster",
     description:
-      "Poster with a photo band under the headline: the business name, the headline, a photo, the offer, details, an optional short list, the call to action and fine print, aligned left. For events and offers with a photo worth showing.",
+      "Poster with a photo band under the headline: the business name, the headline, a photo, the offer, details, an optional short list, the call to action and fine print, aligned left. For events and offers with a photo worth showing; not for charts, steps, tables or more than two stats.",
     formats: ["a4-menu", "a5-card", "table-tent", "instagram-post", "instagram-story"],
     styles: ALL_STYLES,
     minColumns: 0,
@@ -708,6 +798,10 @@ export function checkPlan(menu: MenuDocument, formatId: FormatId, styleId: strin
     errors.push(`Composition "${comp.id}" is not available for ${formatId}; use one of: ${compositionsFor(formatId, styleId, kind.layout).join(", ")}`);
   }
   if (!comp.styles.includes(styleId)) errors.push(`Composition "${comp.id}" does not belong to the ${styleId} style`);
+  const figures = posterParts(menu).figures;
+  if (comp.id === "poster-photo" && figures.some((f) => f.type !== "stats" || f.ids.length > 2)) {
+    errors.push(`"poster-photo" leaves too little room for this poster's ${figures.map((f) => f.type).join(" and ")}; use poster-type`);
+  }
   if (comp.id === "poster-band" && !posterParts(menu).offer) errors.push(`"poster-band" is built around an offer line and this poster has none; use poster-type or poster-photo`);
   const maxCols = Math.min(comp.maxColumns, format.maxColumns + (comp.id === "offset-hero" ? 1 : 0));
   if (plan.columns.length < comp.minColumns || plan.columns.length > maxCols) {

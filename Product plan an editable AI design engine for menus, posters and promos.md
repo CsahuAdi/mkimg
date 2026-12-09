@@ -129,8 +129,12 @@ A project holds one **menu document** and one **scene** per format. Both are ver
 | `when` | A date, time or range as the user wrote it, plus an ISO date when one can be read | Events, offers, announcements |
 | `place` | A venue or address | Events |
 | `cta` | A call to action ("Book now", "Order on WhatsApp") and an optional link, which also becomes the QR code | All kinds |
+| `stat` | One key figure as the user wrote it ("98.6%", "₹38 lakh") and what it counts | Stat posters, any poster |
+| `chart` | Labelled rows, each a number the bar is drawn from and, if written differently, the figure as printed ("₹1.2L") | Chart posters, any poster |
+| `steps` | Numbered steps in order; the numbers are drawn, not stored | Any poster |
+| `table` | Column headings and rows of cells, such as a timetable or a comparison | Any poster |
 
-Sections and items stay as they are, so a price list is a menu without diet marks, and an offer poster can still list a few products with prices. Bindings use the `content:` prefix (`content:/blocks/headline/text`); the older `menu:` prefix still works. Tier 2 adds blocks for stats, data series, steps and people, together with the node types that draw them.
+Sections and items stay as they are, so a price list is a menu without diet marks, and an offer poster can still list a few products with prices. Bindings use the `content:` prefix (`content:/blocks/headline/text`); the older `menu:` prefix still works. Tier 2 adds blocks for stats, charts, steps and tables (built in step C), and later people, together with the node types that draw them: `stat`, `chart`, `steps` and `table` nodes bind to a whole block (`content:/blocks/sales`). Charts are horizontal bars in one colour from a zero baseline, each value printed at its bar's tip; two checks guard them. Every number printed on the page must be one the content holds, and every bar's length must be its value's share of the longest. The brief's guards check the other link: every figure in the content comes from the input, and a bar's printed figure contains the number it is drawn from.
 
 Everything is keyed by ID rather than stored in arrays, and order is kept in explicit `order` lists. A patch path such as `/items/m1/prices/1/amount` or `/nodes/hero/frame/x` therefore stays valid when dishes are reordered or two edits arrive together.
 

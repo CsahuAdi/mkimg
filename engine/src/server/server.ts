@@ -23,7 +23,7 @@ import { loadMenu } from "../fixtures/load";
 import { kindOf } from "../kinds";
 
 /** Sample designs the home screen offers, one or more per kind, so the app can be tried with no AI. */
-const SAMPLES = ["spice-route", "corner-kettle", "tandoor-lane", "glow-salon", "diwali-sale", "jazz-night", "new-hours"] as const;
+const SAMPLES = ["spice-route", "corner-kettle", "tandoor-lane", "glow-salon", "diwali-sale", "jazz-night", "new-hours", "exam-results", "festive-sales", "vaccine-camp"] as const;
 
 export interface ServerOptions {
   /** Where projects are kept. */

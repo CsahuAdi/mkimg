@@ -11,7 +11,7 @@ import { formatLabel, kindOf } from "../src/kinds";
 import { layoutIssues, planScene } from "../src/plan/planner";
 import { newProject, ProjectEditor } from "../src/project/editor";
 import { renderScene } from "../src/renderer";
-import { MenuDocument, type Scene } from "../src/schema";
+import { blockStrings, MenuDocument, type Scene } from "../src/schema";
 import { getStyle } from "../src/styles";
 import { escapeHtml } from "../src/renderer/util";
 import { FIXTURES, render } from "./helpers";
@@ -81,7 +81,7 @@ describe("posters lay out", () => {
       expect(layoutIssues(result.issues), `${id} ${format}`).toEqual([]);
       // Principle 8: every block is the owner's, and a poster drops none of them.
       const html = render(menu, result.scene!);
-      for (const blockId of menu.blockOrder) expect(html, `${id} ${format} ${blockId}`).toContain(escapeHtml(menu.blocks[blockId]!.text));
+      for (const blockId of menu.blockOrder) for (const words of blockStrings(menu.blocks[blockId]!)) expect(html, `${id} ${format} ${blockId}`).toContain(escapeHtml(words));
       // The headline stays well above the details however the page's type grows.
       const scene = result.scene!;
       const style = getStyle("street-bold");

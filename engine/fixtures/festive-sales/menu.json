@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "festive-sales",
+  "kind": "chart",
+  "title": "Mithaas Bakery",
+  "currency": "INR",
+  "sectionOrder": [],
+  "sections": {},
+  "items": {},
+  "notes": [],
+  "blocks": {
+    "headline": { "type": "text", "role": "headline", "text": "Thank you, Pune!" },
+    "sales": {
+      "type": "chart",
+      "text": "Cakes sold each month",
+      "rows": [
+        { "label": "August", "value": 120 },
+        { "label": "September", "value": 145 },
+        { "label": "October", "value": 310 },
+        { "label": "November", "value": 1480 }
+      ]
+    },
+    "body": { "type": "text", "role": "body", "text": "Diwali month was our busiest ever." },
+    "fine": { "type": "text", "role": "fine-print", "text": "Figures from our billing records." }
+  },
+  "blockOrder": ["headline", "sales", "body", "fine"]
+}

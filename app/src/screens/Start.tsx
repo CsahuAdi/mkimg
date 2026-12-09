@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type Meta } from '../api'
-import { KINDS, type Brief } from '../engine'
+import { blockStrings, KINDS, type Brief } from '../engine'
 import { blockName, formatName } from '../describe'
 import { Onboarding } from './Onboarding'
 
@@ -103,7 +103,7 @@ export function Start(props: { meta: Meta; onNext: (brief: Brief) => void; onHom
           {brief.menu.blockOrder.map((bid) => (
             <div key={bid} className="found-row">
               <span className="faint" style={{ width: 150 }}>{blockName(brief.menu.blocks[bid]!)}</span>
-              <span style={{ flex: 1 }}>{brief.menu.blocks[bid]!.text}</span>
+              <span style={{ flex: 1 }}>{blockStrings(brief.menu.blocks[bid]!).join(' · ')}</span>
             </div>
           ))}
           {unpriced.map(([id, item]) => (

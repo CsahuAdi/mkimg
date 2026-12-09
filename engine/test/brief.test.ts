@@ -176,7 +176,7 @@ Cotton kurti 899
 Visit us on MG Road or book at https://kala.example/diwali
 Not valid on new arrivals`;
   const src = source(POSTER);
-  const block = (type: BriefDraft["blocks"][number]["type"], text: string, extra: Partial<BriefDraft["blocks"][number]> = {}) => ({ type, text, url: null, date: null, ...extra });
+  const block = (type: BriefDraft["blocks"][number]["type"], text: string, extra: Partial<BriefDraft["blocks"][number]> = {}) => ({ type, text, url: null, date: null, value: null, rows: [], items: [], head: [], cells: [], ...extra });
   const posterDraft = (over: Partial<BriefDraft> = {}) =>
     draft({
       kind: "offer",
@@ -233,5 +233,79 @@ Not valid on new arrivals`;
   it("allows a poster with no products, but not one with nothing at all", () => {
     expect(toBrief(posterDraft({ sections: [] })).ok).toBe(true);
     expect(toBrief(posterDraft({ sections: [], blocks: [] })).ok).toBe(false);
+  });
+});
+
+describe("figure briefs", () => {
+  const INPUT_FIGURES = `Make a results post for Saraswati Coaching Centre. Our students did it again!
+412 students appeared, 98.6% passed, 37 scored above 95%.
+Fees collected: Jan ₹1.2L, Feb ₹1.5L
+How to join: 1. Fill the form 2. Pay the fee
+Batch | Time
+Morning | 7 am
+Evening | 6 pm`;
+  const src = source(INPUT_FIGURES);
+  const block = (type: BriefDraft["blocks"][number]["type"], text: string, extra: Partial<BriefDraft["blocks"][number]> = {}) => ({ type, text, url: null, date: null, value: null, rows: [], items: [], head: [], cells: [], ...extra });
+  const figures = (blocks: BriefDraft["blocks"], over: Partial<BriefDraft> = {}) =>
+    draft({ kind: "stats", businessName: "Saraswati Coaching Centre", formats: [], tone: [], notes: [], style: null, sections: [], blocks, ...over });
+  const good = [
+    block("headline", "Our students did it again"),
+    block("stat", "students appeared", { value: "412" }),
+    block("stat", "passed", { value: "98.6%" }),
+    block("stat", "scored above 95%", { value: "37" }),
+    block("chart", "Fees collected", { rows: [{ label: "Jan", value: 1.2, shown: "₹1.2L" }, { label: "Feb", value: 1.5, shown: "₹1.5L" }] }),
+    block("steps", "How to join", { items: ["Fill the form", "Pay the fee"] }),
+    block("table", "", { head: ["Batch", "Time"], cells: [{ cells: ["Morning", "7 am"] }, { cells: ["Evening", "6 pm"] }] }),
+  ];
+
+  it("passes figures copied from the input, and builds their blocks", () => {
+    expect(checkDraft(figures(good), src)).toEqual([]);
+    const result = toBrief(figures(good));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const { menu } = result.value;
+    const blocks = menu.blockOrder.map((id) => menu.blocks[id]!);
+    expect(blocks.map((b) => b.type)).toEqual(["text", "stat", "stat", "stat", "chart", "steps", "table"]);
+    expect(blocks[4]).toEqual({ type: "chart", text: "Fees collected", rows: [{ label: "Jan", value: 1.2, shown: "₹1.2L" }, { label: "Feb", value: 1.5, shown: "₹1.5L" }] });
+    expect(blocks[6]).toEqual({ type: "table", head: ["Batch", "Time"], rows: [["Morning", "7 am"], ["Evening", "6 pm"]] });
+  });
+
+  it("rejects a figure the input does not have, and a bar drawn from another number than it shows", () => {
+    const made = good.map((b) => (b.value === "412" ? { ...b, value: "420" } : b));
+    expect(checkDraft(figures(made), src).join()).toMatch(/420/);
+    const summed = good.map((b) => (b.type === "chart" ? { ...b, rows: [...b.rows, { label: "Total", value: 2.7, shown: null }] } : b));
+    expect(checkDraft(figures(summed), src).join()).toMatch(/Chart value 2.7 for "Total" is not in the input/);
+    const scaled = good.map((b) => (b.type === "chart" ? { ...b, rows: [{ label: "Jan", value: 120000, shown: "₹1.2L" }, ...b.rows.slice(1)] } : b));
+    expect(checkDraft(figures(scaled), src).join()).toMatch(/drawn from 120000/);
+  });
+
+  it("rejects a ragged table, a one-bar chart and a stats poster with no stats", () => {
+    const ragged = good.map((b) => (b.type === "table" ? { ...b, cells: [{ cells: ["Morning"] }] } : b));
+    expect(checkDraft(figures(ragged), src).join()).toMatch(/has 1 cells; the table has 2 columns/);
+    const single = good.map((b) => (b.type === "chart" ? { ...b, rows: b.rows.slice(0, 1) } : b));
+    expect(checkDraft(figures(single), src).join()).toMatch(/one figure is a stat/);
+    expect(checkDraft(figures(good.filter((b) => b.type !== "stat")), src).join()).toMatch(/stats poster needs stat blocks/);
+  });
+});
+
+describe("settleKind", () => {
+  it("names the design after its figures when the model's kind disagrees", async () => {
+    const { settleKind } = await import("../src/brief/parser");
+    const chart = { type: "chart" as const, text: "Members", url: null, date: null, value: null, rows: [{ label: "Jan", value: 210, shown: null }, { label: "Dec", value: 525, shown: null }], items: [], head: [], cells: [] };
+    expect(settleKind(draft({ kind: "stats", blocks: [chart] })).kind).toBe("chart");
+    expect(settleKind(draft({ kind: "chart", blocks: [{ ...chart, type: "stat", value: "525", rows: [] }] })).kind).toBe("stats");
+    expect(settleKind(draft({ kind: "stats", blocks: [{ ...chart, type: "stat", value: "525", rows: [] }, chart] })).kind).toBe("stats");
+  });
+
+  it("makes a line that introduces a figure its title", async () => {
+    const { settleKind } = await import("../src/brief/parser");
+    const base = { url: null, date: null, value: null, rows: [], items: [], head: [], cells: [] };
+    const table = { ...base, type: "table" as const, text: "", head: ["Stream", "Last date"], cells: [{ cells: ["Arts", "23 Dec"] }] };
+    const intro = { ...base, type: "body" as const, text: "Last dates:" };
+    const settled = settleKind(draft({ kind: "announcement", blocks: [intro, table] }));
+    expect(settled.blocks).toEqual([{ ...table, text: "Last dates" }]);
+    // A plain line, or a figure that has a title already, is left alone.
+    expect(settleKind(draft({ kind: "announcement", blocks: [{ ...intro, text: "Thank you" }, table] })).blocks).toHaveLength(2);
+    expect(settleKind(draft({ kind: "announcement", blocks: [intro, { ...table, text: "Deadlines" }] })).blocks).toHaveLength(2);
   });
 });

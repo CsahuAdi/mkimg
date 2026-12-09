@@ -22,6 +22,10 @@ export function nodeName(scene: Scene, menu: MenuDocument, id: string): string {
     if (block && menu.blocks[block]) return blockName(menu.blocks[block])
     return field === 'title' ? (menu.kind === 'menu' ? 'Restaurant name' : 'Business name') : field === 'subtitle' ? 'Tagline' : field.startsWith('notes') ? 'Notes' : 'Text'
   }
+  if (node.type === 'stat' || node.type === 'chart' || node.type === 'steps' || node.type === 'table') {
+    const block = menu.blocks[node.bind.split('/').pop()!]
+    return block ? blockName(block) : 'Figure'
+  }
   if (node.type === 'divider') return 'Divider'
   return id === 'band' ? 'Offer band' : 'Shape'
 }
@@ -29,6 +33,10 @@ export function nodeName(scene: Scene, menu: MenuDocument, id: string): string {
 /** What the owner calls a poster line. */
 export function blockName(block: MenuDocument['blocks'][string]): string {
   if (block.type === 'text') return { headline: 'Headline', kicker: 'Line above the headline', body: 'Text', 'fine-print': 'Fine print' }[block.role]
+  if (block.type === 'stat') return `Figure: ${block.value}`
+  if (block.type === 'chart') return block.text ? `Chart: ${block.text}` : 'Chart'
+  if (block.type === 'steps') return block.text ? `Steps: ${block.text}` : 'Steps'
+  if (block.type === 'table') return block.text ? `Table: ${block.text}` : 'Table'
   return { offer: 'Offer', when: 'Date and time', place: 'Place', cta: 'Call to action' }[block.type]
 }
 
@@ -65,6 +73,10 @@ export function issueText(p: Project, format: string, issue: OpenIssue): string 
       return `${node} has nothing to show`
     case 'qr-too-small':
       return 'The QR code is too small to scan'
+    case 'unknown-number':
+      return `${node} shows a number that is not in your content`
+    case 'chart-misdrawn':
+      return `${node} draws a bar at the wrong length`
     default:
       return issue.detail
   }

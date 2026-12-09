@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { slug } from "../brief/parser";
 import { EditRejected } from "../patch/apply";
-import { Id, MenuDocument, PatchOp, Scene } from "../schema";
+import { Block, Id, MenuDocument, PatchOp, Scene } from "../schema";
 
 /** What the checker found on one format, as the editor shows it: flagged, never silently fixed. */
 export const ProjectIssue = z.object({
@@ -57,6 +57,8 @@ export const ContentAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set-block-text"), block: Id, text: z.string().trim().min(1) }),
   /** A call to action's link, which its QR codes follow; null removes the link and the QR codes. */
   z.object({ type: z.literal("set-block-url"), block: Id, url: z.url().nullable() }),
+  /** A whole block, for figures: a stat's number, a chart's rows, the steps, a table's cells. Its type stays. */
+  z.object({ type: z.literal("set-block"), block: Id, value: Block }),
 ]);
 export type ContentAction = z.infer<typeof ContentAction>;
 
@@ -87,6 +89,17 @@ export function contentOps(menu: MenuDocument, action: ContentAction): PatchOp[]
       if (block.type !== "cta") throw new EditRejected("Only a call to action has a link");
       if (action.url === null) return block.url ? [{ op: "remove", path: `/blocks/${action.block}/url` }] : [];
       return [{ op: block.url ? "replace" : "add", path: `/blocks/${action.block}/url`, value: action.url }];
+    }
+    case "set-block": {
+      const block = menu.blocks[action.block];
+      if (!block) throw new EditRejected(`No line "${action.block}"`);
+      if (!["stat", "chart", "steps", "table"].includes(block.type)) throw new EditRejected("Change a line's words with set-block-text, and a link with set-block-url");
+      if (block.type !== action.value.type) throw new EditRejected(`"${action.block}" is a ${block.type}; it cannot become a ${action.value.type}`);
+      const value = action.value;
+      if (value.type === "table" && value.rows.some((r) => r.length !== value.head.length)) {
+        throw new EditRejected("Every row needs one cell per column");
+      }
+      return [{ op: "replace", path: `/blocks/${action.block}`, value }];
     }
     case "add-dish": {
       const section = menu.sections[action.section];

@@ -61,7 +61,15 @@ Each live run saves the model's outputs to `out/eval/<id>/responses.json`. `npm 
 | Holiday hours | Announcement | Several dates and times, a phone number |
 | Now hiring | Announcement | A hiring call with walk-in hours |
 
-For these, `expectations.json` can also give the `kind`, the poster `lines` by type (a line of that type must contain the text) and the `url` the QR code should carry.
+`inputs/k09`…`k11` cover step C's figures:
+
+| Input | Kind | What it tests |
+| --- | --- | --- |
+| NGO year in numbers | Stats | Four figures with Indian grouping ("1,84,000") and "₹38 lakh", a donate link |
+| Gym members by month | Chart | One measure across five months as a chart, not five stats; a headline that quotes a figure |
+| Exam form how-to | Announcement | Numbered steps and a three-column table of deadlines, with a line that titles the table |
+
+For these, `expectations.json` can also give the `kind`, the poster `lines` by type (a line of that type must contain the text; for a figure, any of its parts) and the `url` the QR code should carry.
 
 They are a smoke test of the pipeline. They don't measure the gate.
 
@@ -69,4 +77,4 @@ They are a smoke test of the pipeline. They don't measure the gate.
 
 Add 50 real menus as they arrive from owners: a photo transcription, a WhatsApp message, a PDF's text or a spreadsheet export. Add them as they came; don't clean them up. Name each one `r01-<short-name>.txt` and add its expected dish count, plus its section count and formats where clear, to `expectations.json`. Get the owner's permission before committing a menu; remove phone numbers and addresses.
 
-Step B needs 30 real briefs per kind, named `r-<kind>-<nn>-<short-name>.txt`, with at least the expected `kind` in `expectations.json`.
+Step B needs 30 real briefs per kind, named `r-<kind>-<nn>-<short-name>.txt`, with at least the expected `kind` in `expectations.json`. Step C needs the same for stat posters and charts, and some briefs with steps or tables in the other kinds. Its number check is automatic: every scene the eval builds is checked for numbers that are not in the content and for bars drawn at the wrong length.

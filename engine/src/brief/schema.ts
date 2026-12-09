@@ -9,7 +9,8 @@ export type StyleId = (typeof STYLE_IDS)[number];
  * What the brief parser asks the model for. Lists, not ID-keyed records: structured outputs
  * cannot express records, and code assigns IDs, so the model never invents one.
  */
-export const BLOCK_TYPES = ["headline", "kicker", "offer", "when", "place", "body", "cta", "fine-print"] as const;
+export const BLOCK_TYPES = ["headline", "kicker", "offer", "when", "place", "body", "cta", "fine-print", "stat", "chart", "steps", "table"] as const;
+export const FIGURE_TYPES = ["stat", "chart", "steps", "table"] as const;
 
 export const BriefDraft = z.object({
   kind: z.enum(CONTENT_KINDS).describe("What the owner is making"),
@@ -39,6 +40,14 @@ export const BriefDraft = z.object({
         text: z.string(),
         url: z.string().nullable().describe("cta only: a URL the input gives for it"),
         date: z.string().nullable().describe("when only: the first date as YYYY-MM-DD, if the input gives day and month"),
+        value: z.string().nullable().default(null).describe("stat only: the figure exactly as the input writes it"),
+        rows: z
+          .array(z.object({ label: z.string(), value: z.number(), shown: z.string().nullable() }))
+          .default([])
+          .describe("chart only: one bar per row; empty otherwise"),
+        items: z.array(z.string()).default([]).describe("steps only: the steps in order, without their numbers; empty otherwise"),
+        head: z.array(z.string()).default([]).describe("table only: the column headings; empty otherwise"),
+        cells: z.array(z.object({ cells: z.array(z.string()) })).default([]).describe("table only: each row, one cell per heading; empty otherwise"),
       }),
     )
     .describe("Posters only, in reading order; empty for menu and price-list"),

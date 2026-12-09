@@ -14,6 +14,9 @@ export function spaced(basePt: number, extraPt: number): string {
   return `calc(${pt(basePt)} * var(--ms-sp) + ${pt(extraPt)} * (var(--ms-sp) - 1))`;
 }
 
+/** The gap above a stat, chart, steps or table, in points at the page's type scale. */
+export const FIGURE_GAP_PT = 10;
+
 export function pt(size: number): string {
   return `calc(${num(size)}pt * var(--ms-t))`;
 }
@@ -50,6 +53,8 @@ export function sceneCss(scene: Scene, style: StyleDefinition): string {
     `*{box-sizing:border-box}`,
     `.ms-page{`,
     `--ms-t:${num(canvas.typeScale)};--ms-lh:1;--ms-sp:${num(canvas.spacing ?? 1)};`,
+    // The page's own type scale, kept for text inside a node that sizes itself (a stat's label).
+    `--ms-tp:var(--ms-t);`,
     `--ms-paper:${palette.paper};--ms-ink:${palette.ink};--ms-accent:${palette.accent};`,
     `--ms-muted:color-mix(in srgb,var(--ms-ink) 68%,var(--ms-paper));`,
     `--ms-rule:color-mix(in srgb,var(--ms-ink) 28%,var(--ms-paper));`,
@@ -121,5 +126,26 @@ export function sceneCss(scene: Scene, style: StyleDefinition): string {
     `.ms-qr-code{display:block;height:100%;max-height:100%;aspect-ratio:1;min-height:0;flex:1 1 auto;background:#FFFFFF;color:#111111}`,
     // Scanners read dark modules on light reliably, so the code ignores the style's colours.
     `.ms-qr-label{${roleCss(style.roles.caption)};text-align:end}`,
+    // Figures: stats, bar charts, steps and tables
+    // A figure keeps a gap above it, set with the page's type, so it never runs into the line above.
+    `.ms-stat>.ms-inner,.ms-chart>.ms-inner,.ms-steps>.ms-inner,.ms-table>.ms-inner{padding-top:calc(${FIGURE_GAP_PT}pt * var(--ms-tp))}`,
+    `.ms-fig-title{margin:0 0 ${spaced(L.titleGapPt + 2, 3)};${roleCss(L.sectionTitle)}}`,
+    // A stat's label: body size, but under half its figure's, so the figure leads.
+    `.ms-stat{${roleCss({ ...style.roles.display, color: "accent" })};line-height:1}`,
+    `.ms-stat-value{display:block;white-space:nowrap;line-height:1;font-variant-numeric:lining-nums}`,
+    `.ms-stat-label{display:block;margin-top:calc(4pt * var(--ms-tp));${roleCss(style.roles.body)};font-size:clamp(8pt, .45em, calc(${num(style.roles.body.sizePt * 1.05)}pt * var(--ms-tp)));text-transform:none;letter-spacing:0}`,
+    `.ms-bars{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);column-gap:${pt(8)};row-gap:${spaced(5, 2)};align-items:center;${roleCss(style.roles.body)};font-size:${pt(style.roles.body.sizePt * 1.15)}}`,
+    `.ms-bar-label{overflow-wrap:break-word}`,
+    `.ms-bar-track{display:flex;align-items:center;min-width:0}`,
+    // One colour for every bar; square at the zero baseline, rounded at the tip.
+    `.ms-bar{flex:none;height:.8em;background:var(--ms-accent);border-radius:0 .22em .22em 0}`,
+    `.ms-bar-value{flex:none;margin-left:.45em;white-space:nowrap;font-weight:600}`,
+    `.ms-step-list{list-style:none;margin:0;padding:0;counter-reset:ms-step;display:grid;row-gap:${spaced(6, 3)}}`,
+    `.ms-step{counter-increment:ms-step;display:grid;grid-template-columns:1.9em minmax(0,1fr);column-gap:.5em;align-items:baseline;${roleCss(style.roles.body)};font-size:${pt(style.roles.body.sizePt * 1.2)}}`,
+    `.ms-step::before{content:counter(ms-step);font-family:var(--ms-font-display);font-weight:700;font-size:1.6em;line-height:1;color:var(--ms-accent);font-variant-numeric:lining-nums}`,
+    `.ms-table-grid{width:100%;border-collapse:collapse;${roleCss(style.roles.body)};font-size:${pt(style.roles.body.sizePt * 1.1)}}`,
+    `.ms-table-grid th{${roleCss(L.sectionTitle)};text-align:start;padding:0 .5em ${pt(4)} 0;border-bottom:${pt(1)} solid var(--ms-ink)}`,
+    `.ms-table-grid td{padding:${spaced(4, 2)} .5em ${spaced(4, 2)} 0;border-bottom:${pt(0.5)} solid var(--ms-rule);vertical-align:baseline}`,
+    `.ms-table-grid .ms-num{text-align:end}.ms-table-grid th:last-child,.ms-table-grid td:last-child{padding-right:0}`,
   ].join("\n");
 }

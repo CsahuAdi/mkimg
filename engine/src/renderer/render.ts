@@ -1,4 +1,4 @@
-import type { Asset, Item, MenuDocument, NodeOf, Scene, SceneNode, Section } from "../schema";
+import type { Asset, Block, Item, MenuDocument, NodeOf, Scene, SceneNode, Section } from "../schema";
 import type { StyleDefinition } from "../styles";
 import { pt, sceneCss } from "./css";
 import { qrSvg } from "./qr";
@@ -96,6 +96,7 @@ function renderNode(ctx: Ctx, id: string, node: SceneNode, container: Container)
   const classes = ["ms-node", `ms-${node.type}`];
   if (container === "page") classes.push("ms-manual");
   let inner: string;
+  let issue = "";
   switch (node.type) {
     case "image":
       classes.push(`ms-mask-${node.mask}`);
@@ -127,6 +128,20 @@ function renderNode(ctx: Ctx, id: string, node: SceneNode, container: Container)
       inner = qrSvg(node.url, escapeHtml(node.label ?? `QR code for ${node.url}`));
       if (node.label) inner += `<span class="ms-qr-label">${escapeHtml(node.label)}</span>`;
       break;
+    case "stat":
+    case "chart":
+    case "steps":
+    case "table": {
+      const block = resolveBinding(ctx.menu, node.bind) as Block | undefined;
+      if (!block || block.type !== node.type) {
+        inner = `<div class="ms-inner"></div>`;
+        issue = ` data-issue="empty-binding"`;
+        break;
+      }
+      if (node.type === "stat") classes.push(`ms-align-${node.align}`);
+      inner = `<div class="ms-inner">${renderFigure(ctx, node, block)}</div>`;
+      break;
+    }
   }
   // Text, lists and groups hold one block-level .ms-inner. Its laid-out size is what the
   // content needs, so the checker can compare it with the slot exactly, in any font.
@@ -145,7 +160,53 @@ function renderNode(ctx: Ctx, id: string, node: SceneNode, container: Container)
     const tone = node.tone === "accent" || node.tone === "paper" ? ` ms-tone-${node.tone}` : "";
     return `<${tag} class="${classes.join(" ")} ms-role-${node.role} ms-align-${node.align}${tone}" ${attrs(id, node, style)}${issue}><span class="ms-inner">${textHtml(text)}</span></${tag}>`;
   }
-  return `<div class="${classes.join(" ")}" ${attrs(id, node, style)}>${inner}</div>`;
+  if (node.type === "stat" && node.fit) {
+    style += `;font-size:clamp(${num(node.fit.minPt)}pt, ${pt(ctx.style.roles.display.sizePt)}, ${num(node.fit.maxPt)}pt)`;
+  }
+  return `<div class="${classes.join(" ")}" ${attrs(id, node, style)}${issue}>${inner}</div>`;
+}
+
+type FigureNode = NodeOf<"stat"> | NodeOf<"chart"> | NodeOf<"steps"> | NodeOf<"table">;
+
+/** A figure drawn from its block's data: every number printed is one the owner gave. */
+function renderFigure(ctx: Ctx, node: FigureNode, block: Block): string {
+  const title = (text: string | undefined) => (text && node.type !== "stat" && node.showTitle ? `<p class="ms-fig-title">${textHtml(text)}</p>` : "");
+  switch (block.type) {
+    case "stat":
+      return `<span class="ms-stat-value">${textHtml(block.value)}</span><span class="ms-stat-label">${textHtml(block.text)}</span>`;
+    case "chart": {
+      const locale = ctx.menu.currency === "INR" ? "en-IN" : "en-GB";
+      const shown = block.rows.map((r) => r.shown ?? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(r.value));
+      const max = Math.max(...block.rows.map((r) => r.value));
+      // Every bar's length is its share of the largest, measured from zero; the widest value's
+      // room is kept clear at the end of every track so each value prints at its own bar's tip.
+      const widest = Math.max(...shown.map((t) => t.length));
+      const rows = block.rows
+        .map((r, i) => {
+          const share = max > 0 ? r.value / max : 0;
+          return (
+            `<span class="ms-bar-label">${textHtml(r.label)}</span>` +
+            `<span class="ms-bar-track"><span class="ms-bar" data-value="${num(r.value)}" data-max="${num(max)}" style="width:calc((100% - var(--ms-vw)) * ${num(share)})"></span>` +
+            `<span class="ms-bar-value">${textHtml(shown[i]!)}</span></span>`
+          );
+        })
+        .join("");
+      return `${title(block.text)}<div class="ms-bars" role="list" style="--ms-vw:calc(${widest}ch + .6em)">${rows}</div>`;
+    }
+    case "steps":
+      return `${title(block.text)}<ol class="ms-step-list">${block.items.map((t) => `<li class="ms-step"><span class="ms-step-text">${textHtml(t)}</span></li>`).join("")}</ol>`;
+    case "table": {
+      // Columns of plain figures (amounts, counts, percentages) align on the right.
+      const figure = /^[₹$€£]?\s?[\d.,]+\s?%?$/;
+      const numeric = block.head.map((_, c) => block.rows.every((row) => !row[c] || figure.test(row[c]!.trim())) && block.rows.some((row) => row[c]));
+      const cell = (tag: "th" | "td", text: string, c: number) => `<${tag}${numeric[c] ? ` class="ms-num"` : ""}>${textHtml(text)}</${tag}>`;
+      const head = `<thead><tr>${block.head.map((h, c) => cell("th", h, c)).join("")}</tr></thead>`;
+      const body = `<tbody>${block.rows.map((row) => `<tr>${row.map((t, c) => cell("td", t, c)).join("")}</tr>`).join("")}</tbody>`;
+      return `${title(block.text)}<table class="ms-table-grid">${head}${body}</table>`;
+    }
+    default:
+      return "";
+  }
 }
 
 function attrs(id: string, node: SceneNode, style: string): string {

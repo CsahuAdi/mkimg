@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { OpenIssue } from '../api'
 import { blockName, rowNote } from '../describe'
-import { KINDS, type ContentAction, type Project } from '../engine'
+import { KINDS, type Block, type ContentAction, type Project } from '../engine'
 
 /**
  * The content as a list: the one place it changes, for every format at once. A poster's lines
@@ -40,6 +40,9 @@ export function MenuPanel(props: { project: Project; issues: Record<string, Open
             <div className="label section-name">Lines</div>
             {menu.blockOrder.map((bid) => {
               const block = menu.blocks[bid]!
+              if (block.type === 'stat' || block.type === 'chart' || block.type === 'steps' || block.type === 'table') {
+                return <FigureFields key={bid} id={bid} block={block} onAction={props.onAction} />
+              }
               return (
                 <label key={bid} className="block-row">
                   <span className="faint">{blockName(block)}</span>
@@ -173,6 +176,121 @@ function NewDish(props: { onDone: (name?: string, amount?: number) => void; noun
       <button className="remove" style={{ visibility: 'visible' }} title="Add" onClick={done}>
         ✓
       </button>
+    </div>
+  )
+}
+
+type Figure = Extract<Block, { type: 'stat' | 'chart' | 'steps' | 'table' }>
+
+/** The number a bar is drawn from, read from the figure as the owner writes it: "₹1.2L" → 1.2. */
+function barFigure(text: string): { value: number; shown?: string } | undefined {
+  const m = text.match(/\d[\d,]*(?:\.\d+)?/)
+  if (!m) return undefined
+  const value = Number(m[0].replace(/,/g, ''))
+  return text === m[0] || text === String(value) ? { value } : { value, shown: text }
+}
+
+/**
+ * A stat, chart, steps or table, field by field. Each edit sends the whole block back, so the
+ * engine checks it as one piece; a chart's printed figure and its bar always come from one entry.
+ */
+function FigureFields(props: { id: string; block: Figure; onAction: (a: ContentAction) => void }) {
+  const { id, block } = props
+  const send = (value: Figure) => props.onAction({ type: 'set-block', block: id, value })
+  const title = (placeholder: string) => (
+    <Field
+      placeholder={placeholder}
+      value={block.text ?? ''}
+      onCommit={(text) => {
+        if (text === (block.text ?? '')) return
+        if (block.type === 'stat') return text && send({ ...block, text })
+        const { text: _old, ...rest } = block
+        send(text ? { ...rest, text } : rest)
+      }}
+    />
+  )
+  const remove = (onClick: () => void, what: string) => (
+    <button className="remove" title={`Remove ${what}`} onClick={onClick}>
+      ×
+    </button>
+  )
+  return (
+    <div className="block-row figure">
+      <span className="faint">{blockName(block)}</span>
+      {block.type === 'stat' && (
+        <>
+          <Field className="figure-value" value={block.value} onCommit={(value) => value && value !== block.value && send({ ...block, value })} />
+          {title('What it counts')}
+        </>
+      )}
+      {block.type === 'chart' && (
+        <>
+          {title('Title (optional)')}
+          {block.rows.map((row, i) => (
+            <div key={i} className="figure-line">
+              <Field value={row.label} onCommit={(label) => label && label !== row.label && send({ ...block, rows: block.rows.map((r, k) => (k === i ? { ...r, label } : r)) })} />
+              <Field
+                className="price"
+                numeric
+                title="The figure as it should print; the bar is drawn from its number"
+                value={row.shown ?? String(row.value)}
+                onCommit={(text) => {
+                  const figure = barFigure(text)
+                  if (!figure || text === (row.shown ?? String(row.value))) return
+                  send({ ...block, rows: block.rows.map((r, k) => (k === i ? { label: r.label, ...figure } : r)) })
+                }}
+              />
+              {block.rows.length > 2 && remove(() => send({ ...block, rows: block.rows.filter((_, k) => k !== i) }), row.label)}
+            </div>
+          ))}
+          {block.rows.length < 12 && (
+            <button className="btn btn-small btn-dashed" onClick={() => send({ ...block, rows: [...block.rows, { label: `Bar ${block.rows.length + 1}`, value: 0 }] })}>
+              + Add bar
+            </button>
+          )}
+        </>
+      )}
+      {block.type === 'steps' && (
+        <>
+          {title('Title (optional)')}
+          {block.items.map((item, i) => (
+            <div key={i} className="figure-line">
+              <span className="faint step-no">{i + 1}</span>
+              <Field value={item} onCommit={(text) => text && text !== item && send({ ...block, items: block.items.map((t, k) => (k === i ? text : t)) })} />
+              {block.items.length > 2 && remove(() => send({ ...block, items: block.items.filter((_, k) => k !== i) }), `step ${i + 1}`)}
+            </div>
+          ))}
+          {block.items.length < 10 && (
+            <button className="btn btn-small btn-dashed" onClick={() => send({ ...block, items: [...block.items, `Step ${block.items.length + 1}`] })}>
+              + Add step
+            </button>
+          )}
+        </>
+      )}
+      {block.type === 'table' && (
+        <>
+          {title('Title (optional)')}
+          <div className="figure-table" style={{ gridTemplateColumns: `repeat(${block.head.length}, minmax(0, 1fr)) 20px` }}>
+            {block.head.map((h, c) => (
+              <Field key={`h${c}`} className="figure-head" value={h} onCommit={(text) => text && text !== h && send({ ...block, head: block.head.map((x, k) => (k === c ? text : x)) })} />
+            ))}
+            <span />
+            {block.rows.map((row, r) => (
+              <Fragment key={r}>
+                {row.map((cell, c) => (
+                  <Field key={c} value={cell} onCommit={(text) => text !== cell && send({ ...block, rows: block.rows.map((x, k) => (k === r ? x.map((y, j) => (j === c ? text : y)) : x)) })} />
+                ))}
+                {block.rows.length > 1 ? remove(() => send({ ...block, rows: block.rows.filter((_, k) => k !== r) }), `row ${r + 1}`) : <span />}
+              </Fragment>
+            ))}
+          </div>
+          {block.rows.length < 20 && (
+            <button className="btn btn-small btn-dashed" onClick={() => send({ ...block, rows: [...block.rows, block.head.map(() => '')] })}>
+              + Add row
+            </button>
+          )}
+        </>
+      )}
     </div>
   )
 }
