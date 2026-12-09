@@ -11,6 +11,7 @@ import { Properties } from './Properties'
 export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () => void }) {
   const [view, setView] = useState(props.initial)
   const [format, setFormat] = useState(props.initial.project.formats[0]!)
+  const [pageAt, setPage] = useState(0)
   const [selected, setSelected] = useState<string>()
   const [boxes, setBoxes] = useState<Record<string, Rect>>({})
   const [pending, setPending] = useState(0)
@@ -25,6 +26,10 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
 
   const { project, issues } = view
   const scene = optimistic ?? project.scenes[format]!
+  const pages = scene.pages ?? 1
+  const pageIndex = Math.min(pageAt, pages - 1)
+  const poster = props.meta.kinds.find((k) => k.id === (project.menu.kind ?? 'menu'))?.layout === 'poster'
+  const maxPages = props.meta.formats.find((f) => f.id === format)?.maxPages ?? 1
 
   useLayoutEffect(() => {
     const el = stage.current
@@ -87,7 +92,7 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
       const blob = await res.blob()
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
-      a.download = `${project.name.replace(/[^\w\- ]+/g, '').trim() || 'menu'}.zip`
+      a.download = `${project.name.replace(/[^\w\- ]+/g, '').trim() || 'design'}.zip`
       a.click()
       URL.revokeObjectURL(a.href)
       say(`Exported ${project.formats.length} formats in ${((performance.now() - started) / 1000).toFixed(1)} s`)
@@ -118,6 +123,7 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
               aria-selected={f === format}
               onClick={() => {
                 setFormat(f)
+                setPage(0)
                 setSelected(undefined)
               }}
             >
@@ -163,6 +169,7 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
                     className="btn btn-small"
                     onClick={() => {
                       setFormat(f)
+                      setPage(project.scenes[f]!.nodes[issue.nodeId!]?.page ?? 0)
                       const top = Object.entries(project.scenes[f]!.nodes).find(([, n]) => n.type === 'group' && n.children.includes(issue.nodeId!))?.[0]
                       setSelected(top ?? issue.nodeId)
                     }}
@@ -182,6 +189,7 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
               menu={project.menu}
               scene={scene}
               scale={scale}
+              page={pageIndex}
               selected={selected}
               snap={snap}
               showGrid={grid}
@@ -200,6 +208,35 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
             <button className="btn btn-small btn-icon" onClick={() => setZoom(Math.min(4, scale * 1.25))} title="Zoom in">
               +
             </button>
+            {(pages > 1 || (poster && maxPages > 1)) && (
+              <span className="page-bar" role="group" aria-label="Pages">
+                {Array.from({ length: pages }, (_, i) => (
+                  <button
+                    key={i}
+                    className="btn btn-small"
+                    aria-pressed={i === pageIndex}
+                    onClick={() => {
+                      setPage(i)
+                      setSelected(undefined)
+                    }}
+                    title={`Page ${i + 1}`}
+                  >
+                    {i + 1}
+                  </button>
+                ))}
+                {poster && (
+                  <>
+                    <button className="btn btn-small btn-icon" title="One page fewer" disabled={pages <= 1 || pending > 0} onClick={() => act({ type: 'set-pages', format, pages: pages - 1 })}>
+                      −
+                    </button>
+                    <span className="faint">{pages === 1 ? '1 page' : `${pages} pages`}</span>
+                    <button className="btn btn-small btn-icon" title="One more page" disabled={pages >= maxPages || pending > 0} onClick={() => act({ type: 'set-pages', format, pages: pages + 1 })}>
+                      +
+                    </button>
+                  </>
+                )}
+              </span>
+            )}
             <span className="spacer" style={{ flex: 1 }} />
             <label className="toggle">
               <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} />

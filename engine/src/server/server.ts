@@ -15,12 +15,12 @@ import { isCredentialsError, isQuotaExhausted, SIGN_IN_HELP, type StructuredMode
 import { EditRejected } from "../patch/apply";
 import { composeFromBrief } from "../pipeline";
 import { planScene } from "../plan/planner";
-import { MenuDocument, type Scene } from "../schema";
+import { CONTENT_KINDS, MenuDocument, type Scene } from "../schema";
 import { getStyle, styles } from "../styles";
 import { EditorAction, exportProject, newProject, openIssues, ProjectEditor, ProjectStore } from "../project/editor";
 import type { ProjectIssue } from "../project/project";
 import { loadMenu } from "../fixtures/load";
-import { kindOf } from "../kinds";
+import { KINDS, kindOf } from "../kinds";
 
 /** Sample designs the home screen offers, one or more per kind, so the app can be tried with no AI. */
 const SAMPLES = ["spice-route", "corner-kettle", "tandoor-lane", "glow-salon", "diwali-sale", "jazz-night", "new-hours", "exam-results", "festive-sales", "vaccine-camp"] as const;
@@ -77,15 +77,28 @@ export async function startServer(port: number, options: ServerOptions) {
   };
   const view = (e: ProjectEditor) => ({ project: e.project, issues: openIssues(e.project), canUndo: e.canUndo, canRedo: e.canRedo });
 
+  // The samples on disk, each with its kind and title, for the home screen's gallery.
+  let sampleList: { id: string; kind: string; title: string }[] | undefined;
+  const samples = async () => {
+    if (!options.fixturesDir) return [];
+    sampleList ??= await Promise.all(
+      SAMPLES.filter((f) => existsSync(join(options.fixturesDir!, f, "menu.json"))).map(async (id) => {
+        const menu = await loadMenu(join(options.fixturesDir!, id, "menu.json"));
+        return { id, kind: menu.kind, title: menu.title };
+      }),
+    );
+    return sampleList;
+  };
   const routes: [string, RegExp, (req: IncomingMessage, m: RegExpMatchArray, res: ServerResponse) => Promise<unknown>][] = [
     [
       "GET",
       /^\/api\/meta$/,
       async () => ({
-        formats: FORMAT_IDS.map((id) => ({ id, name: FORMATS[id].name, unit: FORMATS[id].canvas.unit, role: FORMATS[id].role })),
+        formats: FORMAT_IDS.map((id) => ({ id, name: FORMATS[id].name, unit: FORMATS[id].canvas.unit, role: FORMATS[id].role, maxPages: FORMATS[id].maxPages })),
         styles: Object.values(styles).map((s) => ({ id: s.id, name: s.name })),
         ai: Boolean(options.model),
-        samples: options.fixturesDir ? SAMPLES.filter((f) => existsSync(join(options.fixturesDir!, f))) : [],
+        kinds: CONTENT_KINDS.map((id) => ({ id, name: KINDS[id].name, layout: KINDS[id].layout, tagline: KINDS[id].tagline, example: KINDS[id].example, defaultFormats: KINDS[id].defaultFormats })),
+        samples: await samples(),
       }),
     ],
     [
@@ -93,9 +106,9 @@ export async function startServer(port: number, options: ServerOptions) {
       /^\/api\/brief$/,
       async (req) => {
         if (!options.model) throw new HttpError(503, "No model is set up: add GEMINI_API_KEY to engine/.env");
-        const { text } = z.object({ text: z.string().trim().min(1).max(20_000) }).parse(await body(req));
-        const result = await parseBrief(options.model, text);
-        if (!result.brief) throw new HttpError(422, "The menu could not be read. Try pasting it as plain lines of dish and price.");
+        const { text, kind } = z.object({ text: z.string().trim().min(1).max(20_000), kind: z.enum(CONTENT_KINDS).optional() }).parse(await body(req));
+        const result = await parseBrief(options.model, text, kind ? { kind } : {});
+        if (!result.brief) throw new HttpError(422, "That could not be read. Try pasting it as plain lines, one item, date or figure per line.");
         return { brief: result.brief };
       },
     ],
@@ -128,11 +141,13 @@ export async function startServer(port: number, options: ServerOptions) {
       "POST",
       /^\/api\/projects\/sample$/,
       async (req) => {
-        const { fixture, formats, style } = z
-          .object({ fixture: z.enum(SAMPLES), formats: z.array(z.enum(FORMAT_IDS)).min(1).default(["a4-menu", "table-tent", "instagram-post"]), style: z.enum(STYLE_IDS).default("editorial-warm") })
+        const { fixture, formats: requested, style } = z
+          .object({ fixture: z.enum(SAMPLES), formats: z.array(z.enum(FORMAT_IDS)).min(1).optional(), style: z.enum(STYLE_IDS).default("editorial-warm") })
           .parse(await body(req));
-        if (!options.fixturesDir) throw new HttpError(404, "No sample menus here");
+        if (!options.fixturesDir) throw new HttpError(404, "No samples here");
         const menu = await loadMenu(join(options.fixturesDir, fixture, "menu.json"));
+        // A sample opens in the formats its kind is usually made in.
+        const formats = requested ?? kindOf(menu).defaultFormats;
         // A poster's QR code points where its call to action does; a list's to its page online.
         const cta = Object.values(menu.blocks).find((b) => b.type === "cta" && b.url);
         const menuUrl = kindOf(menu).layout === "poster" ? (cta && "url" in cta ? cta.url : undefined) : "https://menu.example/" + fixture;

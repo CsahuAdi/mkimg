@@ -125,9 +125,16 @@ interface TextRun {
  * screenshot, and sample the pixels under each line. WCAG AA: 4.5:1, or 3:1 for large text.
  */
 async function contrast(page: Page, args: DeepCheckArgs): Promise<DeepIssue[]> {
-  const runs = (await page.evaluate(textRunsInPage, args)) as TextRun[];
+  const count = await page.locator(".ms-page").count();
+  const found: DeepIssue[] = [];
+  for (let i = 0; i < count; i++) found.push(...(await contrastOnPage(page, args, i)));
+  return found;
+}
+
+async function contrastOnPage(page: Page, args: DeepCheckArgs, index: number): Promise<DeepIssue[]> {
+  const runs = (await page.evaluate(textRunsInPage, { ...args, index })) as TextRun[];
   if (runs.length === 0) return [];
-  const pageEl = page.locator(".ms-page");
+  const pageEl = page.locator(".ms-page").nth(index);
   await page.evaluate(() => {
     const s = document.createElement("style");
     s.id = "ms-hide-text";
@@ -141,12 +148,12 @@ async function contrast(page: Page, args: DeepCheckArgs): Promise<DeepIssue[]> {
   } finally {
     await page.evaluate(() => document.getElementById("ms-hide-text")?.remove());
   }
-  return (await page.evaluate(scoreInPage, { png: shot.toString("base64"), runs })) as DeepIssue[];
+  return (await page.evaluate(scoreInPage, { png: shot.toString("base64"), runs, index })) as DeepIssue[];
 }
 
 /** Runs inside the page: every text line's box, colour, opacity and size class. */
-function textRunsInPage(args: { unit: "mm" | "px"; canvasW: number }) {
-  const pageEl = document.querySelector<HTMLElement>(".ms-page")!;
+function textRunsInPage(args: { unit: "mm" | "px"; canvasW: number; index: number }) {
+  const pageEl = document.querySelectorAll<HTMLElement>(".ms-page")[args.index]!;
   const origin = pageEl.getBoundingClientRect();
   const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
   const toRgb = (color: string): [number, number, number, number] => {
@@ -186,7 +193,7 @@ function textRunsInPage(args: { unit: "mm" | "px"; canvasW: number }) {
 }
 
 /** Runs inside the page: decodes the text-free screenshot and scores each run against it. */
-async function scoreInPage(args: { png: string; runs: TextRun[] }) {
+async function scoreInPage(args: { png: string; runs: TextRun[]; index: number }) {
   const img = new Image();
   img.src = `data:image/png;base64,${args.png}`;
   await img.decode();
@@ -195,7 +202,7 @@ async function scoreInPage(args: { png: string; runs: TextRun[] }) {
   canvas.height = img.naturalHeight;
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0);
-  const pageW = document.querySelector<HTMLElement>(".ms-page")!.getBoundingClientRect().width;
+  const pageW = document.querySelectorAll<HTMLElement>(".ms-page")[args.index]!.getBoundingClientRect().width;
   const k = img.naturalWidth / pageW;
   const lin = (c: number) => {
     const s = c / 255;

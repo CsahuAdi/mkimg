@@ -71,6 +71,8 @@ export const ContentBinding = MenuBinding;
 export const bindingPointer = (binding: string) => binding.replace(/^(content|menu):/, "");
 
 const nodeBase = {
+  /** Which page of a page sequence (a carousel, a two-page leaflet) the node is on, from 0. */
+  page: z.int().min(0).max(9).default(0),
   z: z.int().default(0),
   placement: z.enum(["auto", "manual"]).default("auto"),
   /** Auto nodes: a grid span, never pixel positions. */
@@ -163,6 +165,15 @@ const FitRange = z
   .object({ minPt: z.number().positive(), maxPt: z.number().positive() })
   .refine((f) => f.minPt <= f.maxPt, "minPt must not exceed maxPt");
 
+/**
+ * The part of a figure a node shows when the figure runs across pages: rows (a chart, a table) or
+ * items (steps) from the first index up to, not including, the second. Absent: all of them.
+ */
+const Range = z
+  .tuple([z.int().min(0), z.int().min(1)])
+  .refine(([a, b]) => a < b, "A range runs from its first index to past its last")
+  .optional();
+
 /** A key figure, large, with what it counts below it. The figure is set in the display face. */
 export const StatNode = z.object({
   ...nodeBase,
@@ -179,6 +190,7 @@ export const ChartNode = z.object({
   bind: BlockBinding,
   variant: z.enum(["bars"]).default("bars"),
   showTitle: z.boolean().default(true),
+  range: Range,
 });
 
 /** A numbered list from a steps block. */
@@ -187,6 +199,8 @@ export const StepsNode = z.object({
   type: z.literal("steps"),
   bind: BlockBinding,
   showTitle: z.boolean().default(true),
+  /** Numbering carries on from the page before: the first item shown is number range[0] + 1. */
+  range: Range,
 });
 
 /** A table from a table block. */
@@ -195,6 +209,8 @@ export const TableNode = z.object({
   type: z.literal("table"),
   bind: BlockBinding,
   showTitle: z.boolean().default(true),
+  /** Body rows only; the header row repeats on every page. */
+  range: Range,
 });
 
 export const SceneNode = z.discriminatedUnion("type", [ImageNode, TextNode, ItemListNode, ShapeNode, DividerNode, GroupNode, QrNode, StatNode, ChartNode, StepsNode, TableNode]);
@@ -206,10 +222,12 @@ export const Scene = z
   .object({
     version: z.literal(1),
     id: Id,
-    /** For example a4-menu, table-tent, instagram-post. */
+    /** For example a4, table-tent, instagram-post. */
     format: z.string().min(1),
     menu: Id,
     canvas: Canvas,
+    /** Pages in the sequence, each the canvas size: a carousel, slides, or both sides of a leaflet. */
+    pages: z.int().min(1).max(10).default(1),
     style: StyleRef,
     assets: z.record(Id, Asset).default({}),
     nodes: z.record(Id, SceneNode),
@@ -228,6 +246,9 @@ export const Scene = z
       if (node.placement === "manual" && !node.frame && !grouped.has(id)) {
         ctx.addIssue({ code: "custom", path, message: "Manual nodes need a frame" });
       }
+      if (node.page >= scene.pages) {
+        ctx.addIssue({ code: "custom", path: [...path, "page"], message: `Page ${node.page + 1} is past the scene's ${scene.pages} page(s)` });
+      }
       if (node.slot && (node.slot.col[1] > cols || node.slot.row[1] > rows)) {
         ctx.addIssue({ code: "custom", path: [...path, "slot"], message: `Slot runs past the ${cols} × ${rows} grid` });
       }
@@ -240,6 +261,8 @@ export const Scene = z
             ctx.addIssue({ code: "custom", path: [...path, "children"], message: `Unknown node "${child}"` });
           } else if (child === id) {
             ctx.addIssue({ code: "custom", path: [...path, "children"], message: "A group cannot contain itself" });
+          } else if (scene.nodes[child]!.page !== node.page) {
+            ctx.addIssue({ code: "custom", path: [...path, "children"], message: `Node "${child}" is on another page than its group` });
           } else if (childOf.has(child)) {
             ctx.addIssue({ code: "custom", path: [...path, "children"], message: `Node "${child}" is already in group "${childOf.get(child)}"` });
           } else {

@@ -22,7 +22,9 @@ export type IssueKind =
   | "low-resolution"
   | "low-contrast"
   | "unknown-number"
-  | "chart-misdrawn";
+  | "chart-misdrawn"
+  | "dropped-content"
+  | "repeated-content";
 
 export interface Issue {
   kind: IssueKind;
@@ -62,7 +64,8 @@ export interface ExportOptions extends Pick<RenderOptions, "resolveAsset"> {
 
 export interface ExportResult {
   report: RenderReport;
-  files: Partial<Record<ExportFormat | "report", string>>;
+  /** png is the first page's; pngPages lists every page's, in order, for a page sequence. */
+  files: Partial<Record<ExportFormat | "report", string>> & { pngPages?: string[] };
 }
 
 const MM_TO_PX = 96 / 25.4;
@@ -104,8 +107,8 @@ export interface ScenePage {
    * print resolution, contrast against a screenshot) for a finished scene; search loops leave it off.
    */
   measure(options?: { full?: boolean }): Promise<{ boxes: Record<string, Box>; issues: Issue[]; fill?: number }>;
-  /** The page as a PNG for a vision model, no larger than `maxEdge` pixels on its long side. */
-  image(maxEdge?: number): Promise<{ mediaType: "image/png"; data: string; width: number; height: number }>;
+  /** A page (the first by default) as a PNG for a vision model, no larger than `maxEdge` pixels on its long side. */
+  image(maxEdge?: number, pageIndex?: number): Promise<{ mediaType: "image/png"; data: string; width: number; height: number }>;
   close(): Promise<void>;
 }
 
@@ -131,12 +134,12 @@ export async function openScenePage(browser: Browser, input: RenderInput, option
       html,
       measure: async (opts = {}) => {
         const result = await page.evaluate(measureInPage, args);
-        const issues = result.issues as Issue[];
+        const issues = [...(result.issues as Issue[]), ...coverageIssues(input.menu, input.scene)];
         if (opts.full) issues.push(...(await deepChecks(page, { unitScale: scale, unit: canvas.unit, canvasW: canvas.w })));
         return { boxes: result.boxes, issues, ...(result.fill === undefined ? {} : { fill: result.fill }) };
       },
-      image: async (maxEdge = 1568) => {
-        const shot = await page.locator(".ms-page").screenshot({ scale: "css", animations: "disabled" });
+      image: async (maxEdge = 1568, pageIndex = 0) => {
+        const shot = await page.locator(".ms-page").nth(pageIndex).screenshot({ scale: "css", animations: "disabled" });
         // Scaled in the page's own canvas: no image library needed on the server.
         return page.evaluate(
           async ({ png, maxEdge }) => {
@@ -179,8 +182,14 @@ export async function exportScene(browser: Browser, input: RenderInput, options:
       await writeFile(files.html, html);
     }
     if (formats.includes("png")) {
-      files.png = `${base}.png`;
-      await page.locator(".ms-page").screenshot({ path: files.png });
+      const pages = input.scene.pages;
+      files.pngPages = [];
+      for (let i = 0; i < pages; i++) {
+        const path = pages > 1 ? `${base}-${i + 1}.png` : `${base}.png`;
+        await page.locator(".ms-page").nth(i).screenshot({ path });
+        files.pngPages.push(path);
+      }
+      files.png = files.pngPages[0];
     }
     if (formats.includes("pdf")) {
       files.pdf = `${base}.pdf`;
@@ -203,6 +212,46 @@ export async function exportScene(browser: Browser, input: RenderInput, options:
   } finally {
     await close();
   }
+}
+
+/**
+ * Nothing the owner wrote is dropped or printed twice: every block is placed, and a figure split
+ * across pages shows each of its rows or items exactly once. Checked from the scene, not the page.
+ */
+export function coverageIssues(menu: RenderInput["menu"], scene: RenderInput["scene"]): Issue[] {
+  const issues: Issue[] = [];
+  const shown = new Map<string, { nodeId: string; range?: [number, number] }[]>();
+  for (const [nodeId, node] of Object.entries(scene.nodes)) {
+    if (!("bind" in node)) continue;
+    const m = /^(?:content|menu):\/blocks\/([^/]+)/.exec(node.bind);
+    if (!m) continue;
+    const list = shown.get(m[1]!) ?? [];
+    list.push({ nodeId, ...("range" in node && node.range ? { range: node.range } : {}) });
+    shown.set(m[1]!, list);
+  }
+  for (const id of menu.blockOrder) {
+    const block = menu.blocks[id];
+    if (!block) continue;
+    const placed = shown.get(id) ?? [];
+    if (placed.length === 0) {
+      issues.push({ kind: "dropped-content", detail: `"${blockLabel(block)}" is not on any page` });
+      continue;
+    }
+    const n = block.type === "chart" || block.type === "table" ? block.rows.length : block.type === "steps" ? block.items.length : 1;
+    const count = Array.from({ length: n }, () => 0);
+    for (const p of placed) for (let i = p.range?.[0] ?? 0; i < Math.min(n, p.range?.[1] ?? n); i++) count[i]! += 1;
+    const missing = count.flatMap((c, i) => (c === 0 ? [i + 1] : []));
+    const twice = count.flatMap((c, i) => (c > 1 ? [i + 1] : []));
+    const what = block.type === "steps" ? "step" : "row";
+    if (missing.length) issues.push({ kind: "dropped-content", nodeId: placed[0]!.nodeId, detail: `${what === "step" ? "Steps" : "Rows"} ${missing.join(", ")} of "${blockLabel(block)}" are on no page` });
+    if (twice.length) issues.push({ kind: "repeated-content", nodeId: placed[0]!.nodeId, detail: `${what === "step" ? "Steps" : "Rows"} ${twice.join(", ")} of "${blockLabel(block)}" print more than once` });
+  }
+  return issues;
+}
+
+function blockLabel(block: RenderInput["menu"]["blocks"][string]): string {
+  const text = ("text" in block && block.text) || ("value" in block && block.value) || block.type;
+  return String(text).length > 40 ? `${String(text).slice(0, 39)}…` : String(text);
 }
 
 /** "1,20,000" → "120000", "12.50" → "12.5": one spelling per number, however it is grouped or padded. */
@@ -235,12 +284,16 @@ function measureInPage(args: {
 }) {
   const { unitScale, checkPrintSize, families } = args;
   const round = (v: number) => Math.round(v * 100) / 100;
-  const pageEl = document.querySelector(".ms-page") as HTMLElement;
-  const pageRect = pageEl.getBoundingClientRect();
   const boxes: Record<string, { x: number; y: number; w: number; h: number }> = {};
   const issues: { kind: string; nodeId?: string; itemId?: string; detail: string }[] = [];
-  const nodes = Array.from(document.querySelectorAll<HTMLElement>("[data-node-id]"));
+  const allNodes = Array.from(document.querySelectorAll<HTMLElement>("[data-node-id]"));
   const tol = 0.5;
+
+  // Each page of a sequence is checked on its own, in view, against its own edges.
+  for (const pageEl of Array.from(document.querySelectorAll<HTMLElement>(".ms-page"))) {
+  pageEl.scrollIntoView({ block: "start", inline: "start" });
+  const pageRect = pageEl.getBoundingClientRect();
+  const nodes = Array.from(pageEl.querySelectorAll<HTMLElement>("[data-node-id]"));
 
   for (const el of nodes) {
     const id = el.dataset.nodeId!;
@@ -366,12 +419,14 @@ function measureInPage(args: {
       }
     }
   }
+  }
+  window.scrollTo(0, 0);
 
   // Every number printed comes from the content: the renderer formats numbers but never makes one up.
   // Step numbers are drawn by CSS counters, which are not text, so they are not counted.
   const allowed = new Set(args.numbers);
   const unknown = new Map<string, Set<string>>();
-  const textWalker = document.createTreeWalker(pageEl, NodeFilter.SHOW_TEXT);
+  const textWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let t = textWalker.nextNode(); t; t = textWalker.nextNode()) {
     const parent = t.parentElement;
     if (!parent || parent.closest("svg, [aria-hidden='true']")) continue;
@@ -387,21 +442,32 @@ function measureInPage(args: {
     issues.push({ kind: "unknown-number", nodeId: owner, detail: `Prints ${[...found].map((n) => `"${n}"`).join(", ")}, which the content does not have` });
   }
 
-  // A bar's length is its value's share of the largest, from a shared zero baseline.
+  // A bar's length is its value's share of the largest, from a shared zero baseline: every bar of a
+  // chart, on every page it runs across, is drawn to one scale (its length over its value).
+  const charts = new Map<string, { owner?: string; widths: number[]; values: number[]; lefts: number[] }>();
   for (const chart of Array.from(document.querySelectorAll<HTMLElement>(".ms-chart"))) {
-    const owner = chart.dataset.nodeId;
     const bars = Array.from(chart.querySelectorAll<HTMLElement>(".ms-bar"));
-    const widths = bars.map((b) => b.getBoundingClientRect().width);
-    const lefts = bars.map((b) => b.getBoundingClientRect().left);
-    const values = bars.map((b) => Number(b.dataset.value));
-    const maxV = Math.max(...values);
-    const maxW = Math.max(...widths);
+    const key = chart.querySelector<HTMLElement>(".ms-bars")?.dataset.block ?? chart.dataset.nodeId ?? "";
+    const entry = charts.get(key) ?? { owner: chart.dataset.nodeId, widths: [], values: [], lefts: [] };
+    const page = chart.closest(".ms-page")!.getBoundingClientRect();
+    for (const b of bars) {
+      const r = b.getBoundingClientRect();
+      entry.widths.push(r.width);
+      entry.values.push(Number(b.dataset.value));
+      entry.lefts.push(r.left - page.left);
+    }
+    charts.set(key, entry);
+  }
+  for (const { owner, widths, values, lefts } of charts.values()) {
     const problems: string[] = [];
     if (lefts.some((l) => Math.abs(l - lefts[0]!) > 0.5)) problems.push("the bars do not start from one baseline");
-    if (maxV > 0 && maxW > 0) {
-      bars.forEach((_, i) => {
-        const expected = (values[i]! / maxV) * maxW;
-        if (Math.abs(widths[i]! - expected) > Math.max(1, maxW * 0.01)) problems.push(`bar ${i + 1} is ${round(widths[i]! / maxW * 100)}% of the longest, not ${round((values[i]! / maxV) * 100)}%`);
+    const maxV = Math.max(...values);
+    const iMax = values.indexOf(maxV);
+    const maxW = widths[iMax] ?? 0;
+    if (maxV > 0 && maxW >= 1) {
+      values.forEach((v, i) => {
+        const expected = (v / maxV) * maxW;
+        if (Math.abs(widths[i]! - expected) > Math.max(1, maxW * 0.01)) problems.push(`bar ${i + 1} is ${round((widths[i]! / maxW) * 100)}% of the longest, not ${round((v / maxV) * 100)}%`);
       });
     }
     if (maxW < 1 && maxV > 0) problems.push("the bars have no length");
@@ -416,7 +482,7 @@ function measureInPage(args: {
 
   // Fill: placed lists and the column groups holding them, content height over the height given.
   let fill: number | undefined;
-  for (const el of nodes) {
+  for (const el of allNodes) {
     if (el.parentElement?.closest("[data-node-id]")) continue;
     if (!el.matches(".ms-item-list, .ms-group") || !el.querySelector(".ms-item-list, .ms-items")) continue;
     const inner = el.querySelector<HTMLElement>(":scope > .ms-inner");

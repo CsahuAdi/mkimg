@@ -67,9 +67,9 @@ describe("figures lay out and check", () => {
   });
 
   const cases: [string, (typeof FORMAT_IDS)[number][]][] = [
-    ["exam-results", ["a4-menu", "instagram-post"]],
-    ["festive-sales", ["a5-card", "instagram-story"]],
-    ["vaccine-camp", ["a4-menu", "table-tent"]],
+    ["exam-results", ["a4", "instagram-post"]],
+    ["festive-sales", ["a5", "instagram-story"]],
+    ["vaccine-camp", ["a4", "table-tent"]],
   ];
   it.each(cases)("%s fits with no issues, and every number on the page is the owner's", async (id, formats) => {
     const menu = await load(id);
@@ -85,8 +85,8 @@ describe("figures lay out and check", () => {
 
   it("gives every stat on a page one size", async () => {
     const menu = await load("exam-results");
-    const brief: Brief = { menu, formats: ["a4-menu"], style: "clean-modern", styleFromOwner: true, tone: [], questions: [], assumptions: [] };
-    const { scene } = await planScene({ browser, brief, format: "a4-menu" });
+    const brief: Brief = { menu, formats: ["a4"], style: "clean-modern", styleFromOwner: true, tone: [], questions: [], assumptions: [] };
+    const { scene } = await planScene({ browser, brief, format: "a4" });
     const scales = Object.values(scene!.nodes).filter((n) => n.type === "stat").map((n) => n.textScale);
     expect(scales).toHaveLength(4);
     expect(new Set(scales).size).toBe(1);

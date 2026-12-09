@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 export function Logo(props: { onClick?: () => void }) {
   return (
     <div className="logo" onClick={props.onClick}>
-      <span className="logo-mark">M</span>
-      Menu studio
+      <span className="logo-mark">m</span>
+      mkimg
     </div>
   )
 }

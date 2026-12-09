@@ -5,6 +5,7 @@ import { FIGURE_GAP_PT } from "../renderer/css";
 import { splitColumns, summarizeSections } from "./content";
 import { kindOf } from "../kinds";
 import { canvasFor, FORMATS, type FormatId, type FormatSpec } from "./formats";
+import { pageDoc, pagePlan, paginatePoster } from "./paginate";
 
 export const COMPOSITION_IDS = ["masthead-columns", "offset-hero", "photo-corner", "text-only", "stacked", "post-hero", "post-split", "poster-type", "poster-photo", "poster-band"] as const;
 export type CompositionId = (typeof COMPOSITION_IDS)[number];
@@ -22,6 +23,12 @@ export const LayoutPlan = z.object({
   hero: z.enum(HERO_SIZES).describe("Size of the photo, or none"),
   listVariant: z.enum(["dotted-leader", "ruled", "stacked"]).describe("How dish lines are drawn"),
   qr: z.boolean().describe("Show a QR code to the online menu; only when the brief has a URL"),
+  pages: z
+    .int()
+    .min(1)
+    .max(10)
+    .optional()
+    .describe("Pages the content runs across (leave out for 1): 1, or more for a carousel, slides or both sides of a leaflet when one page cannot hold it all at a readable size"),
   rationale: z.string().describe("One or two sentences on why this composition fits this content"),
 });
 export type LayoutPlan = z.infer<typeof LayoutPlan>;
@@ -37,7 +44,15 @@ export interface Composition {
   minColumns: number;
   maxColumns: number;
   heroes: HeroSize[];
+  /** Poster compositions: how the poster is laid out, which the paginator needs too. */
+  poster?: PosterOptions;
   build(ctx: BuildContext): Record<string, SceneNodeInput>;
+}
+
+export interface PosterOptions {
+  photo: boolean;
+  align: "start" | "center";
+  band?: boolean;
 }
 
 type SceneNodeInput = z.input<typeof SceneNode>;
@@ -48,30 +63,36 @@ export interface BuildContext {
   style: StyleDefinition;
   plan: LayoutPlan;
   qrUrl?: string;
+  /** A page after the first of a sequence: the title runs small at the top, with no headline or photo. */
+  continued?: boolean;
 }
 
 const ALL_STYLES = ["editorial-warm", "street-bold", "clean-modern"];
 
 const HERO_ROWS: Record<FormatId, Record<Exclude<HeroSize, "none">, number>> = {
-  "a4-menu": { small: 5, medium: 7, large: 9 },
-  "a5-card": { small: 3, medium: 5, large: 6 },
+  "a4": { small: 5, medium: 7, large: 9 },
+  "a5": { small: 3, medium: 5, large: 6 },
   "table-tent": { small: 3, medium: 4, large: 5 },
   "instagram-post": { small: 2, medium: 3, large: 4 },
+  "portrait-post": { small: 3, medium: 4, large: 5 },
   "instagram-story": { small: 3, medium: 4, large: 6 },
+  slide: { small: 3, medium: 4, large: 6 },
 };
 
 /** The largest the title may grow, as a multiple of the style's display size at the format's base scale. */
 const TITLE_MAX: Record<FormatId, number> = {
-  "a4-menu": 1.3,
-  "a5-card": 1.1,
+  "a4": 1.3,
+  "a5": 1.1,
   "table-tent": 0.8,
   "instagram-post": 1.2,
+  "portrait-post": 1.2,
   "instagram-story": 1.2,
+  slide: 1.2,
 };
 
-const NOTE_ROWS: Record<FormatId, number> = { "a4-menu": 2, "a5-card": 2, "table-tent": 2, "instagram-post": 0, "instagram-story": 1 };
+const NOTE_ROWS: Record<FormatId, number> = { a4: 2, a5: 2, "table-tent": 2, "instagram-post": 0, "portrait-post": 1, "instagram-story": 1, slide: 1 };
 /** QR block size in grid cells: [columns, rows], placed bottom right. */
-const QR_CELLS: Partial<Record<FormatId, [number, number]>> = { "a4-menu": [3, 3], "a5-card": [2, 4], "table-tent": [2, 4] };
+const QR_CELLS: Partial<Record<FormatId, [number, number]>> = { "a4": [3, 3], "a5": [2, 4], "table-tent": [2, 4] };
 
 const slot = (col: [number, number], row: [number, number]): Slot => ({ col, row });
 
@@ -167,13 +188,15 @@ function columns(ctx: BuildContext, nodes: Record<string, SceneNodeInput>, secti
 }
 
 /** How big a poster's headline may grow, as a multiple of the style's display size at the format's base scale. */
-const HEADLINE_MAX: Record<FormatId, number> = { "a4-menu": 3, "a5-card": 2.2, "table-tent": 1.6, "instagram-post": 1.7, "instagram-story": 1.9 };
+const HEADLINE_MAX: Record<FormatId, number> = { a4: 3, a5: 2.2, "table-tent": 1.6, "instagram-post": 1.7, "portrait-post": 1.8, "instagram-story": 1.9, slide: 1.7 };
 const PHOTO_ROWS: Record<FormatId, Record<Exclude<HeroSize, "none">, number>> = {
-  "a4-menu": { small: 5, medium: 7, large: 9 },
-  "a5-card": { small: 4, medium: 5, large: 7 },
+  "a4": { small: 5, medium: 7, large: 9 },
+  "a5": { small: 4, medium: 5, large: 7 },
   "table-tent": { small: 3, medium: 5, large: 6 },
   "instagram-post": { small: 2, medium: 3, large: 4 },
+  "portrait-post": { small: 3, medium: 4, large: 5 },
   "instagram-story": { small: 3, medium: 5, large: 6 },
+  slide: { small: 3, medium: 4, large: 5 },
 };
 
 /** A poster's blocks, sorted into the parts a poster composition places. */
@@ -333,7 +356,23 @@ const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
  * A poster from blocks, top to bottom: the business name, kickers, the headline, a photo (if any),
  * the offer, details, a few listed items, the call to action with its QR code, and fine print.
  */
-function poster(ctx: BuildContext, opts: { photo: boolean; align: "start" | "center"; band?: boolean }): Record<string, SceneNodeInput> {
+function poster(ctx: BuildContext, opts: PosterOptions): Record<string, SceneNodeInput> {
+  const { nodes, segments } = posterSegments(ctx, opts);
+  stackSegments(segments, usableRows(ctx.format));
+  return nodes;
+}
+
+/**
+ * Rows a poster page needs at its base sizes, and the rows it has: the paginator fills pages
+ * until the next part would take a page past what it has.
+ */
+export function posterNeed(ctx: BuildContext, opts: PosterOptions): { need: number; rows: number } {
+  const { segments } = posterSegments(ctx, opts);
+  const [first, last] = usableRows(ctx.format);
+  return { need: segments.reduce((n, s) => n + s.min, 0), rows: last - first + 1 };
+}
+
+function posterSegments(ctx: BuildContext, opts: PosterOptions): { nodes: Record<string, SceneNodeInput>; segments: Segment[] } {
   const nodes: Record<string, SceneNodeInput> = {};
   const doc = ctx.menu;
   const parts = posterParts(doc);
@@ -347,15 +386,18 @@ function poster(ctx: BuildContext, opts: { photo: boolean; align: "start" | "cen
   const textOf = (id: string) => doc.blocks[id]?.text ?? "";
   const rowsFor = posterRows(ctx);
 
-  // The business name sits small at the top, unless it is the headline itself.
-  if (parts.headline && !sameText(doc.title, headlineText)) {
+  // The business name sits small at the top, unless it is the headline itself. A continued page
+  // carries it as a running head, and leaves the headline and photo to the first page.
+  if (ctx.continued) {
+    segments.push({ min: rowsFor("label", [doc.title]), want: rowsFor("label", [doc.title], { grow: true }), weight: 0, place: (rows) => (nodes.title = { type: "text", role: "label", bind: "content:/title", align, slot: slot(full, rows), valign: "end" }) });
+  } else if (parts.headline && !sameText(doc.title, headlineText)) {
     segments.push({ min: rowsFor("label", [doc.title]), want: rowsFor("label", [doc.title], { grow: true }), weight: 0, place: (rows) => (nodes.title = { type: "text", role: "label", bind: "content:/title", align, slot: slot(full, rows), valign: "end" }) });
   }
   for (const id of parts.kickers) {
     segments.push({ min: rowsFor("label", [textOf(id)]), want: rowsFor("label", [textOf(id)], { grow: true }), weight: 0, place: (rows) => (nodes[`block-${id}`] = { type: "text", role: "label", bind: blockBind(id), align, slot: slot(full, rows), valign: "end" }) });
   }
   // The headline and offer keep room for most of their largest size, so they stay well above the body.
-  segments.push({
+  if (!ctx.continued) segments.push({
     min: Math.max(2, rowsFor("display", [headlineText], { sizePt: headlineMax * 0.55 })),
     want: rowsFor("display", [headlineText], { sizePt: headlineMax * 0.85 }),
     weight: 4,
@@ -372,7 +414,7 @@ function poster(ctx: BuildContext, opts: { photo: boolean; align: "start" | "cen
         fit: { minPt: round1(headlineMax * 0.35), maxPt: headlineMax },
       }),
   });
-  if (opts.photo) {
+  if (opts.photo && !ctx.continued) {
     const size = ctx.plan.hero === "none" ? "medium" : ctx.plan.hero;
     const photoRows = PHOTO_ROWS[ctx.format.id][size];
     const bleed = ctx.style.id === "street-bold";
@@ -507,8 +549,7 @@ function poster(ctx: BuildContext, opts: { photo: boolean; align: "start" | "cen
       },
     });
   }
-  stackSegments(segments, usableRows(ctx.format));
-  return nodes;
+  return { nodes, segments };
 }
 
 /**
@@ -595,7 +636,7 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     layout: "list",
     description:
       "Subtitle and title across the top, an optional full-width photo band under them, then the sections in 1 to 3 columns, notes and QR along the bottom. The all-rounder for print menus of any length.",
-    formats: ["a4-menu", "a5-card"],
+    formats: ["a4", "a5"],
     styles: ALL_STYLES,
     minColumns: 1,
     maxColumns: 3,
@@ -616,7 +657,7 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     layout: "list",
     description:
       "Title over a photo that takes the left 7 of 12 columns; the first column of sections sits beside the photo, the remaining columns run full width below it. Editorial and asymmetric; best when one short section (5 dishes or fewer) can sit beside the photo.",
-    formats: ["a4-menu"],
+    formats: ["a4"],
     styles: ALL_STYLES,
     minColumns: 2,
     maxColumns: 4,
@@ -639,7 +680,7 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     layout: "list",
     description:
       "Title on the left with a round photo in the top-right corner, a rule, then the sections in columns. Calm and modern; good for short to medium menus with one strong dish photo.",
-    formats: ["a4-menu", "a5-card"],
+    formats: ["a4", "a5"],
     styles: ["clean-modern", "editorial-warm"],
     minColumns: 1,
     maxColumns: 3,
@@ -663,7 +704,7 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     id: "text-only",
     layout: "list",
     description: "No photo: title, a rule, and the sections in columns. For long menus (25 dishes or more) or when there is no photo worth showing.",
-    formats: ["a4-menu", "a5-card", "table-tent"],
+    formats: ["a4", "a5", "table-tent", "slide"],
     styles: ALL_STYLES,
     minColumns: 1,
     maxColumns: 3,
@@ -703,7 +744,7 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     id: "post-hero",
     layout: "list",
     description: "Big title, a full-bleed photo band, then one or two short sections. A social promo: pick the sections to feature, 8 dishes or fewer in total.",
-    formats: ["instagram-post", "instagram-story"],
+    formats: ["instagram-post", "portrait-post", "instagram-story"],
     styles: ALL_STYLES,
     minColumns: 1,
     maxColumns: 2,
@@ -723,7 +764,7 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     id: "post-split",
     layout: "list",
     description: "Title and subtitle on the left, a large round photo on the right, one or two short sections below. A quieter social promo, 8 dishes or fewer.",
-    formats: ["instagram-post"],
+    formats: ["instagram-post", "portrait-post"],
     styles: ["clean-modern", "editorial-warm"],
     minColumns: 1,
     maxColumns: 2,
@@ -753,11 +794,12 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     layout: "poster",
     description:
       "Typographic poster with no photo: the business name, a very large headline, the offer in the accent colour, then details, an optional short list, the call to action and fine print, all centred. Loud and direct; for sales and announcements with little to show, and for stats, charts, steps and tables, which need the page.",
-    formats: ["a4-menu", "a5-card", "table-tent", "instagram-post", "instagram-story"],
+    formats: ["a4", "a5", "table-tent", "instagram-post", "portrait-post", "instagram-story", "slide"],
     styles: ALL_STYLES,
     minColumns: 0,
     maxColumns: 2,
     heroes: ["none"],
+    poster: { photo: false, align: "center" },
     build: (ctx) => poster(ctx, { photo: false, align: "center" }),
   },
   "poster-band": {
@@ -765,11 +807,12 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     layout: "poster",
     description:
       "Typographic poster built around the offer: the business name, the headline, then the offer in the page colour on a full-width band of the accent colour, details, an optional short list, the call to action and fine print, all centred. For sales and deals; needs an offer line.",
-    formats: ["a4-menu", "a5-card", "table-tent", "instagram-post", "instagram-story"],
+    formats: ["a4", "a5", "table-tent", "instagram-post", "portrait-post", "instagram-story", "slide"],
     styles: ALL_STYLES,
     minColumns: 0,
     maxColumns: 2,
     heroes: ["none"],
+    poster: { photo: false, align: "center", band: true },
     build: (ctx) => poster(ctx, { photo: false, align: "center", band: true }),
   },
   "poster-photo": {
@@ -777,11 +820,12 @@ export const COMPOSITIONS: Record<CompositionId, Composition> = {
     layout: "poster",
     description:
       "Poster with a photo band under the headline: the business name, the headline, a photo, the offer, details, an optional short list, the call to action and fine print, aligned left. For events and offers with a photo worth showing; not for charts, steps, tables or more than two stats.",
-    formats: ["a4-menu", "a5-card", "table-tent", "instagram-post", "instagram-story"],
+    formats: ["a4", "a5", "table-tent", "instagram-post", "portrait-post", "instagram-story", "slide"],
     styles: ALL_STYLES,
     minColumns: 0,
     maxColumns: 2,
     heroes: ["small", "medium", "large"],
+    poster: { photo: true, align: "start" },
     build: (ctx) => poster(ctx, { photo: true, align: "start" }),
   },
 };
@@ -797,6 +841,9 @@ export function checkPlan(menu: MenuDocument, formatId: FormatId, styleId: strin
   } else if (!comp.formats.includes(formatId)) {
     errors.push(`Composition "${comp.id}" is not available for ${formatId}; use one of: ${compositionsFor(formatId, styleId, kind.layout).join(", ")}`);
   }
+  const pages = plan.pages ?? 1;
+  if (pages > format.maxPages) errors.push(`${format.name} runs to at most ${format.maxPages} page(s); the plan has ${pages}`);
+  if (pages > 1 && !comp.poster) errors.push(`Only poster compositions run across pages; set pages to 1`);
   if (!comp.styles.includes(styleId)) errors.push(`Composition "${comp.id}" does not belong to the ${styleId} style`);
   const figures = posterParts(menu).figures;
   if (comp.id === "poster-photo" && figures.some((f) => f.type !== "stats" || f.ids.length > 2)) {
@@ -844,7 +891,30 @@ export function buildScene(args: {
   overrides?: { paper?: string; ink?: string; accent?: string };
 }): SceneInput {
   const format = FORMATS[args.format];
-  const nodes = COMPOSITIONS[args.plan.composition].build({ menu: args.menu, format, style: args.style, plan: args.plan, qrUrl: args.qrUrl });
+  const comp = COMPOSITIONS[args.plan.composition];
+  const ctx: BuildContext = { menu: args.menu, format, style: args.style, plan: args.plan, qrUrl: args.qrUrl };
+  let nodes: Record<string, SceneNodeInput>;
+  let pages = 1;
+  if ((args.plan.pages ?? 1) > 1 && comp.poster) {
+    // A page sequence: each page is built as a poster of its own content, then they are joined.
+    // Ids on later pages carry the page ("p2-title"); a figure split across pages shows its range.
+    const contents = paginatePoster(ctx, comp.poster, Math.min(args.plan.pages!, format.maxPages));
+    pages = contents.length;
+    nodes = {};
+    contents.forEach((page, p) => {
+      const built = comp.build({ ...ctx, menu: pageDoc(args.menu, page), plan: pagePlan(args.plan, page), continued: !page.cover });
+      const rename = (id: string) => (p === 0 ? id : `p${p + 1}-${id}`);
+      for (const [id, node] of Object.entries(built)) {
+        const placed: Record<string, unknown> = { ...node, page: p };
+        if (node.type === "group") placed.children = node.children.map(rename);
+        const bound = "bind" in node ? /^content:\/blocks\/([^/]+)$/.exec(node.bind) : null;
+        if (bound && page.slices[bound[1]!]) placed.range = page.slices[bound[1]!];
+        nodes[rename(id)] = placed as SceneNodeInput;
+      }
+    });
+  } else {
+    nodes = comp.build(ctx);
+  }
   const usesHero = Object.values(nodes).some((n) => n.type === "image");
   return {
     version: 1,
@@ -852,6 +922,7 @@ export function buildScene(args: {
     format: args.format,
     menu: args.menu.id,
     canvas: canvasFor(args.format),
+    pages,
     style: { id: args.style.id, overrides: args.overrides ?? {} },
     assets: usesHero ? { hero: { src: "placeholder:Your photo here", licence: "placeholder" } } : {},
     nodes,

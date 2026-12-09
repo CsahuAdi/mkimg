@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "corner-kettle-a4",
-  "format": "a4-menu",
+  "format": "a4",
   "menu": "corner-kettle",
   "canvas": {
     "w": 210,

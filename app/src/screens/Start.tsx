@@ -1,16 +1,23 @@
 import { useState } from 'react'
 import { api, type Meta } from '../api'
-import { blockStrings, KINDS, type Brief } from '../engine'
+import { blockStrings, KINDS, type Brief, type ContentKind } from '../engine'
 import { blockName, formatName } from '../describe'
 import { Onboarding } from './Onboarding'
 
-const DEFAULT_FORMATS = ['a4-menu', 'table-tent', 'instagram-post']
+/** Formats when nothing is chosen yet: a page, a post and a story cover most uses. */
+const ANY_FORMATS = ['a4', 'instagram-post', 'instagram-story']
 
-/** Screen 1: the owner gives what they already have, then checks what was read before any design. */
-export function Start(props: { meta: Meta; onNext: (brief: Brief) => void; onHome: () => void }) {
+/**
+ * Screen 1: the owner says what they are making (or lets us tell), gives what they already have,
+ * then checks what was read before any design.
+ */
+export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: Brief) => void; onHome: () => void }) {
   const [mode, setMode] = useState<'text' | 'sheet'>('text')
   const [text, setText] = useState('')
-  const [formats, setFormats] = useState<string[]>(DEFAULT_FORMATS)
+  const [chosen, setChosen] = useState<ContentKind | undefined>(props.kind)
+  const kindMeta = props.meta.kinds.find((k) => k.id === chosen)
+  const [formats, setFormats] = useState<string[]>(kindMeta?.defaultFormats ?? ANY_FORMATS)
+  const [formatsTouched, setFormatsTouched] = useState(false)
   const [brief, setBrief] = useState<Brief>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -19,10 +26,12 @@ export function Start(props: { meta: Meta; onNext: (brief: Brief) => void; onHom
     setBusy(true)
     setError(undefined)
     try {
-      const { brief } = await api.brief(text)
+      const { brief } = await api.brief(text, chosen)
       setBrief(brief)
       // What the owner asked for in their message wins over the default selection.
+      // A kind we found (when none was chosen) brings its usual formats, unless the owner picked some.
       if (brief.formats.length) setFormats(brief.formats)
+      else if (!formatsTouched && !chosen) setFormats(KINDS[brief.menu.kind].defaultFormats)
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -31,6 +40,13 @@ export function Start(props: { meta: Meta; onNext: (brief: Brief) => void; onHom
   }
 
   const loadSheet = async (file: File) => setText(await file.text())
+
+  // Choosing a kind brings its usual formats, unless the owner has picked formats already.
+  const pick = (kind: ContentKind | undefined) => {
+    setChosen(kind)
+    setBrief(undefined)
+    if (!formatsTouched) setFormats(props.meta.kinds.find((k) => k.id === kind)?.defaultFormats ?? ANY_FORMATS)
+  }
 
   const setPrice = (itemId: string, amount: number) => {
     if (!brief) return
@@ -45,23 +61,35 @@ export function Start(props: { meta: Meta; onNext: (brief: Brief) => void; onHom
 
   return (
     <Onboarding step={1} onHome={props.onHome}>
-      <h1>Start with what you have</h1>
+      <h1>{kindMeta ? `Make ${/^[aeiou]/i.test(kindMeta.name) ? 'an' : 'a'} ${kindMeta.name.toLowerCase()}` : 'Start with what you have'}</h1>
       <p className="muted">
-        A menu, a price list, a sale, an event, some news. Paste it the way you have it: a WhatsApp message, a list, a spreadsheet. We use only what you give us.
+        {kindMeta ? `${kindMeta.tagline}. ` : 'A menu, a price list, a sale, an event, a notice, key numbers or a chart. '}
+        Paste it the way you have it: a WhatsApp message, a list, a spreadsheet. We use only what you give us.
       </p>
+
+      <div className="kind-picker" role="group" aria-label="What are you making?">
+        <button className="chip" aria-pressed={!chosen} onClick={() => pick(undefined)}>
+          Not sure
+        </button>
+        {props.meta.kinds.map((k) => (
+          <button key={k.id} className="chip" aria-pressed={chosen === k.id} onClick={() => pick(k.id)}>
+            {k.name}
+          </button>
+        ))}
+      </div>
 
       <div className="options">
         <button className="option" aria-pressed={mode === 'text'} onClick={() => setMode('text')}>
           <strong>Paste text</strong>
-          <span className="faint">A list with prices, or what the poster should say</span>
+          <span className="faint">{kindMeta?.layout === 'list' ? 'A list with prices' : kindMeta ? 'What it should say, with any numbers' : 'A list with prices, or what the design should say'}</span>
         </button>
         <button className="option" disabled title="Reading photos comes later in this phase">
-          <strong>Upload a photo of your menu</strong>
+          <strong>Upload a photo</strong>
           <span className="faint">Coming soon</span>
         </button>
         <button className="option" aria-pressed={mode === 'sheet'} onClick={() => setMode('sheet')}>
           <strong>Import a spreadsheet</strong>
-          <span className="faint">A CSV file with name and price columns</span>
+          <span className="faint">{chosen === 'chart' || chosen === 'stats' ? 'A CSV file with labels and numbers' : 'A CSV file with name and price columns'}</span>
         </button>
       </div>
 
@@ -70,15 +98,23 @@ export function Start(props: { meta: Meta; onNext: (brief: Brief) => void; onHom
           <input type="file" accept=".csv,.tsv,.txt" onChange={(e) => e.target.files?.[0] && loadSheet(e.target.files[0])} />
         </p>
       )}
-      <textarea className="input" rows={10} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Spice Route Kitchen\n\nSTARTERS\nSamosa chaat 180\nPaneer tikka 260\n…\n\nor: Diwali sale at Kala Kurti House, flat 30% off, 1 to 5 November'} />
+      <textarea className="input" rows={10} value={text} onChange={(e) => setText(e.target.value)} placeholder={kindMeta?.example ?? 'Paste a list with prices, what a poster should say, or the numbers to show.\n\nFor example:\nDiwali sale at Kala Kurti House\nFlat 30% off, 1 to 5 November'} />
 
       <div style={{ margin: '24px 0 10px' }} className="label">
-        What are you making?
+        Formats
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {props.meta.formats.map((f) => (
-          <button key={f.id} className="chip" aria-pressed={formats.includes(f.id)} onClick={() => setFormats(formats.includes(f.id) ? formats.filter((x) => x !== f.id) : [...formats, f.id])}>
-            {brief ? formatName(f.id, brief.menu.kind) : f.name.replace(/ \(.*\)/, '')}
+          <button
+            key={f.id}
+            className="chip"
+            aria-pressed={formats.includes(f.id)}
+            onClick={() => {
+              setFormatsTouched(true)
+              setFormats(formats.includes(f.id) ? formats.filter((x) => x !== f.id) : [...formats, f.id])
+            }}
+          >
+            {formatName(f.id, brief?.menu.kind ?? chosen ?? 'offer')}
           </button>
         ))}
       </div>

@@ -2,7 +2,7 @@
   "s01-whatsapp-dhaba": {
     "dishes": 15,
     "formats": [
-      "a4-menu"
+      "a4"
     ]
   },
   "s02-cafe-csv": {
@@ -31,28 +31,28 @@
     "dishes": 7,
     "sections": 3,
     "formats": [
-      "a5-card"
+      "a5"
     ]
   },
   "s07-addons-unavailable": {
     "dishes": 10,
     "sections": 3,
     "formats": [
-      "a4-menu"
+      "a4"
     ]
   },
   "s08-diet-marks": {
     "dishes": 14,
     "sections": 4,
     "formats": [
-      "a4-menu"
+      "a4"
     ]
   },
   "s09-long-a4": {
     "dishes": 40,
     "sections": 8,
     "formats": [
-      "a4-menu"
+      "a4"
     ]
   },
   "s10-promo-only": {
@@ -65,7 +65,7 @@
     "dishes": 10,
     "sections": 3,
     "formats": [
-      "a4-menu",
+      "a4",
       "instagram-post"
     ]
   },
@@ -78,7 +78,7 @@
     "dishes": 9,
     "sections": 3,
     "formats": [
-      "a4-menu",
+      "a4",
       "instagram-post"
     ]
   },
@@ -86,7 +86,7 @@
     "kind": "price-list",
     "dishes": 5,
     "formats": [
-      "a5-card"
+      "a5"
     ]
   },
   "k03-diwali-sale-whatsapp": {
@@ -118,7 +118,7 @@
     "url": "https://clayco.example/workshop",
     "formats": [
       "instagram-post",
-      "a5-card"
+      "a5"
     ]
   },
   "k06-open-mic": {
@@ -130,7 +130,7 @@
   "k07-holiday-hours": {
     "kind": "announcement",
     "formats": [
-      "a4-menu"
+      "a4"
     ]
   },
   "k08-now-hiring": {
@@ -169,7 +169,7 @@
       "table": "commerce"
     },
     "formats": [
-      "a5-card"
+      "a5"
     ]
   }
 }

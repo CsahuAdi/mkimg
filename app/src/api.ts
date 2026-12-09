@@ -13,10 +13,11 @@ export interface ProjectView {
 }
 
 export interface Meta {
-  formats: { id: string; name: string; unit: 'mm' | 'px'; role: 'full-menu' | 'promo' }[]
+  formats: { id: string; name: string; unit: 'mm' | 'px'; role: 'full-menu' | 'promo'; maxPages: number }[]
   styles: { id: string; name: string }[]
   ai: boolean
-  samples: string[]
+  kinds: { id: ContentKind; name: string; layout: 'list' | 'poster'; tagline: string; example: string; defaultFormats: string[] }[]
+  samples: { id: string; kind: ContentKind; title: string }[]
 }
 
 export class ApiError extends Error {
@@ -40,9 +41,9 @@ export const api = {
   meta: () => call<Meta>('/api/meta'),
   projects: () => call<{ projects: (Pick<Project, 'id' | 'name' | 'formats' | 'style' | 'updatedAt'> & { kind: ContentKind })[] }>('/api/projects'),
   project: (id: string) => call<ProjectView>(`/api/projects/${id}`),
-  brief: (text: string) => call<{ brief: Brief }>('/api/brief', { body: { text } }),
+  brief: (text: string, kind?: ContentKind) => call<{ brief: Brief }>('/api/brief', { body: { text, ...(kind ? { kind } : {}) } }),
   create: (args: { menu: Brief['menu']; formats: string[]; style: string; menuUrl?: string; ai: boolean }) => call<ProjectView>('/api/projects', { body: args }),
-  sample: (fixture: string, formats: string[], style: string) => call<ProjectView>('/api/projects/sample', { body: { fixture, formats, style } }),
+  sample: (fixture: string, style: string) => call<ProjectView>('/api/projects/sample', { body: { fixture, style } }),
   act: (id: string, action: EditorAction) => call<ProjectView>(`/api/projects/${id}/actions`, { body: action }),
   previews: (menu: Brief['menu'], format: string, menuUrl?: string) =>
     call<{ scenes: Record<string, Scene | null> }>('/api/previews', { body: { menu, format, ...(menuUrl ? { menuUrl } : {}) } }),

@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
 import { api, type Meta, type ProjectView } from './api'
-import type { Brief } from './engine'
+import type { Brief, ContentKind } from './engine'
 import { Home } from './screens/Home'
 import { PickLook } from './screens/PickLook'
 import { Start } from './screens/Start'
 import { Workspace } from './workspace/Workspace'
 
-type Route = { screen: 'home' } | { screen: 'start' } | { screen: 'look'; brief: Brief } | { screen: 'project'; id: string; view?: ProjectView }
+type Route = { screen: 'home' } | { screen: 'start'; kind?: ContentKind } | { screen: 'look'; brief: Brief } | { screen: 'project'; id: string; view?: ProjectView }
 
 const fromHash = (): Route => {
   const id = location.hash.match(/^#\/p\/([\w-]+)/)?.[1]
-  return id ? { screen: 'project', id } : location.hash === '#/new' ? { screen: 'start' } : { screen: 'home' }
+  if (id) return { screen: 'project', id }
+  const kind = location.hash.match(/^#\/new(?:\/([\w-]+))?$/)
+  return kind ? { screen: 'start', ...(kind[1] ? { kind: kind[1] as ContentKind } : {}) } : { screen: 'home' }
 }
 
 export function App() {
@@ -48,13 +50,13 @@ export function App() {
       return (
         <Home
           meta={meta}
-          onNew={() => go({ screen: 'start' }, '#/new')}
+          onNew={(kind) => go({ screen: 'start', ...(kind ? { kind } : {}) }, kind ? `#/new/${kind}` : '#/new')}
           onOpen={(id) => go({ screen: 'project', id }, `#/p/${id}`)}
-          onSample={async (f) => open(await api.sample(f, ['a4-menu', 'table-tent', 'instagram-post'], 'editorial-warm'))}
+          onSample={async (f) => open(await api.sample(f, 'editorial-warm'))}
         />
       )
     case 'start':
-      return <Start meta={meta} onHome={() => go({ screen: 'home' }, '#/')} onNext={(brief) => setRoute({ screen: 'look', brief })} />
+      return <Start key={route.kind ?? ''} meta={meta} kind={route.kind} onHome={() => go({ screen: 'home' }, '#/')} onNext={(brief) => setRoute({ screen: 'look', brief })} />
     case 'look':
       return <PickLook meta={meta} brief={route.brief} onHome={() => go({ screen: 'home' }, '#/')} onBack={() => setRoute({ screen: 'start' })} onCreated={open} />
     case 'project':

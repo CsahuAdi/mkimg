@@ -40,8 +40,13 @@ export function renderScene({ menu, scene, style }: RenderInput, options: Render
     .filter(([id]) => !inGroup.has(id))
     .sort(([a, na], [b, nb]) => na.z - nb.z || (a < b ? -1 : a > b ? 1 : 0));
 
-  const auto = topLevel.filter(([, n]) => n.placement === "auto").map(([id, n]) => renderNode(ctx, id, n, "grid"));
-  const manual = topLevel.filter(([, n]) => n.placement === "manual").map(([id, n]) => renderNode(ctx, id, n, "page"));
+  // A page sequence prints as pages in order: each its own sheet, slide or carousel card.
+  const pages = Array.from({ length: scene.pages }, (_, p) => {
+    const here = topLevel.filter(([, n]) => n.page === p);
+    const auto = here.filter(([, n]) => n.placement === "auto").map(([id, n]) => renderNode(ctx, id, n, "grid"));
+    const manual = here.filter(([, n]) => n.placement === "manual").map(([id, n]) => renderNode(ctx, id, n, "page"));
+    return `<main class="ms-page" data-page="${p}" data-scene-id="${escapeHtml(scene.id)}" data-style="${escapeHtml(style.id)}" data-unit="${scene.canvas.unit}">\n<div class="ms-grid">${auto.join("")}</div>\n${manual.join("")}\n</main>`;
+  });
 
   return [
     "<!doctype html>",
@@ -49,10 +54,8 @@ export function renderScene({ menu, scene, style }: RenderInput, options: Render
     `<title>${escapeHtml(menu.title)} · ${escapeHtml(scene.format)}</title>`,
     `<style>${options.fontCss ?? ""}\n${sceneCss(scene, style)}</style>`,
     `</head><body>`,
-    `<main class="ms-page" data-scene-id="${escapeHtml(scene.id)}" data-style="${escapeHtml(style.id)}" data-unit="${scene.canvas.unit}">`,
-    `<div class="ms-grid">${auto.join("")}</div>`,
-    manual.join(""),
-    `</main></body></html>`,
+    ...pages,
+    `</body></html>`,
   ].join("\n");
 }
 
@@ -168,6 +171,13 @@ function renderNode(ctx: Ctx, id: string, node: SceneNode, container: Container)
 
 type FigureNode = NodeOf<"stat"> | NodeOf<"chart"> | NodeOf<"steps"> | NodeOf<"table">;
 
+/** The rows or items a node shows: its range, or all. */
+function shown<T>(all: T[], node: FigureNode): { from: number; list: T[] } {
+  const range = node.type === "stat" ? undefined : node.range;
+  if (!range) return { from: 0, list: all };
+  return { from: range[0], list: all.slice(range[0], range[1]) };
+}
+
 /** A figure drawn from its block's data: every number printed is one the owner gave. */
 function renderFigure(ctx: Ctx, node: FigureNode, block: Block): string {
   const title = (text: string | undefined) => (text && node.type !== "stat" && node.showTitle ? `<p class="ms-fig-title">${textHtml(text)}</p>` : "");
@@ -176,32 +186,42 @@ function renderFigure(ctx: Ctx, node: FigureNode, block: Block): string {
       return `<span class="ms-stat-value">${textHtml(block.value)}</span><span class="ms-stat-label">${textHtml(block.text)}</span>`;
     case "chart": {
       const locale = ctx.menu.currency === "INR" ? "en-IN" : "en-GB";
-      const shown = block.rows.map((r) => r.shown ?? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(r.value));
+      const printed = block.rows.map((r) => r.shown ?? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(r.value));
+      // The largest value and the widest printed value of the whole chart, not of this page's rows,
+      // so a chart split across pages keeps one scale.
       const max = Math.max(...block.rows.map((r) => r.value));
       // Every bar's length is its share of the largest, measured from zero; the widest value's
       // room is kept clear at the end of every track so each value prints at its own bar's tip.
-      const widest = Math.max(...shown.map((t) => t.length));
-      const rows = block.rows
-        .map((r, i) => {
+      const widest = Math.max(...printed.map((t) => t.length));
+      const { from, list } = shown(block.rows, node);
+      const rows = list
+        .map((r, j) => {
+          const i = from + j;
           const share = max > 0 ? r.value / max : 0;
           return (
             `<span class="ms-bar-label">${textHtml(r.label)}</span>` +
             `<span class="ms-bar-track"><span class="ms-bar" data-value="${num(r.value)}" data-max="${num(max)}" style="width:calc((100% - var(--ms-vw)) * ${num(share)})"></span>` +
-            `<span class="ms-bar-value">${textHtml(shown[i]!)}</span></span>`
+            `<span class="ms-bar-value">${textHtml(printed[i]!)}</span></span>`
           );
         })
         .join("");
-      return `${title(block.text)}<div class="ms-bars" role="list" style="--ms-vw:calc(${widest}ch + .6em)">${rows}</div>`;
+      // Split across pages, every page sets its labels in the same column, sized for the whole chart's
+      // longest label, so the bars share a baseline and a scale from page to page.
+      const labels = node.type === "chart" && node.range ? `;grid-template-columns:min(40%, ${Math.max(...block.rows.map((r) => r.label.length)) + 1}ch) minmax(0,1fr)` : "";
+      return `${title(block.text)}<div class="ms-bars" role="list" data-block="${escapeHtml(node.bind)}" style="--ms-vw:calc(${widest}ch + .6em)${labels}">${rows}</div>`;
     }
-    case "steps":
-      return `${title(block.text)}<ol class="ms-step-list">${block.items.map((t) => `<li class="ms-step"><span class="ms-step-text">${textHtml(t)}</span></li>`).join("")}</ol>`;
+    case "steps": {
+      const { from, list } = shown(block.items, node);
+      const start = from ? ` style="counter-reset:ms-step ${from}"` : "";
+      return `${title(block.text)}<ol class="ms-step-list"${start}>${list.map((t) => `<li class="ms-step"><span class="ms-step-text">${textHtml(t)}</span></li>`).join("")}</ol>`;
+    }
     case "table": {
       // Columns of plain figures (amounts, counts, percentages) align on the right.
       const figure = /^[₹$€£]?\s?[\d.,]+\s?%?$/;
       const numeric = block.head.map((_, c) => block.rows.every((row) => !row[c] || figure.test(row[c]!.trim())) && block.rows.some((row) => row[c]));
       const cell = (tag: "th" | "td", text: string, c: number) => `<${tag}${numeric[c] ? ` class="ms-num"` : ""}>${textHtml(text)}</${tag}>`;
       const head = `<thead><tr>${block.head.map((h, c) => cell("th", h, c)).join("")}</tr></thead>`;
-      const body = `<tbody>${block.rows.map((row) => `<tr>${row.map((t, c) => cell("td", t, c)).join("")}</tr>`).join("")}</tbody>`;
+      const body = `<tbody>${shown(block.rows, node).list.map((row) => `<tr>${row.map((t, c) => cell("td", t, c)).join("")}</tr>`).join("")}</tbody>`;
       return `${title(block.text)}<table class="ms-table-grid">${head}${body}</table>`;
     }
     default:

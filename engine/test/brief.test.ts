@@ -96,7 +96,7 @@ describe("toBrief", () => {
     const { defaultPlan } = await import("../src/compose/auto");
     const { buildScene } = await import("../src/compose/compositions");
     const { getStyle } = await import("../src/styles");
-    const scene = buildScene({ menu, format: "a4-menu", style: getStyle("editorial-warm"), plan: defaultPlan(menu, "a4-menu", "editorial-warm") });
+    const scene = buildScene({ menu, format: "a4", style: getStyle("editorial-warm"), plan: defaultPlan(menu, "a4", "editorial-warm") });
     expect(scene.nodes["list-menu"]).toMatchObject({ showHeading: false });
     expect(scene.nodes["list-coffee"]).not.toHaveProperty("showHeading");
   });
@@ -106,7 +106,7 @@ describe("toBrief", () => {
     if (!result.ok) throw new Error(result.errors.join());
     const b = result.value;
     expect(b.menu.title).toBe("Our menu");
-    expect(b.formats).toEqual(["a4-menu"]);
+    expect(b.formats).toEqual(["a4", "table-tent", "instagram-post"]);
     expect(b.style).toBe("editorial-warm");
     expect(b.styleFromOwner).toBe(false);
     expect(b.accentColor).toBeUndefined();
@@ -226,8 +226,8 @@ Not valid on new arrivals`;
     expect(menu.blocks.when).toEqual({ type: "when", text: "1 to 5 November 2026", date: "2026-11-01" });
     expect(menu.blocks["fine-print"]).toEqual({ type: "text", role: "fine-print", text: "Not valid on new arrivals" });
     expect(menuUrl).toBe("https://kala.example/diwali");
-    expect(formats).toEqual(["instagram-post"]);
-    expect(assumptions.join()).toMatch(/an Instagram post/);
+    expect(formats).toEqual(["instagram-post", "portrait-post", "a4"]);
+    expect(assumptions.join()).toMatch(/Square post, Portrait post and A4 poster/);
   });
 
   it("allows a poster with no products, but not one with nothing at all", () => {

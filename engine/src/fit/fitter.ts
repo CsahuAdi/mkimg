@@ -280,9 +280,11 @@ async function applyState(sp: ScenePage, scale: number, spacing: number, state: 
   const nodes = [...state].map(([id, s]) => ({ id, t: s.textScale === undefined ? null : scale * s.textScale, lh: s.leading ?? null, cols: s.columns ?? null }));
   await sp.page.evaluate(
     ({ scale, spacing, nodes }) => {
-      const page = document.querySelector<HTMLElement>(".ms-page")!;
-      page.style.setProperty("--ms-t", String(scale));
-      page.style.setProperty("--ms-sp", String(spacing));
+      // One type scale and spacing for every page of a sequence.
+      for (const page of Array.from(document.querySelectorAll<HTMLElement>(".ms-page"))) {
+        page.style.setProperty("--ms-t", String(scale));
+        page.style.setProperty("--ms-sp", String(spacing));
+      }
       for (const n of nodes) {
         const el = document.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(n.id)}"]`);
         if (!el) continue;

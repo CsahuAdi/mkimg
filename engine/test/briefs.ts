@@ -42,7 +42,7 @@ export function draft(over: Partial<BriefDraft> = {}): BriefDraft {
     ],
     notes: ["All prices include tax."],
     blocks: [],
-    formats: ["a4-menu"],
+    formats: ["a4"],
     tone: ["cosy", "warm"],
     style: "editorial-warm",
     accentColor: null,

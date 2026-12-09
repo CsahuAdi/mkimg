@@ -3,6 +3,7 @@ import type { Brief, StyleId } from "../brief/schema";
 import { balanceColumns, defaultPlan, promoSections } from "../compose/auto";
 import { buildScene, checkPlan, COMPOSITION_IDS, COMPOSITIONS, compositionsFor, HERO_SIZES, LayoutPlan } from "../compose/compositions";
 import { summarizeSections } from "../compose/content";
+import { pagesNeeded } from "../compose/paginate";
 import { FORMATS, type FormatId } from "../compose/formats";
 import type { Issue } from "../export/export";
 import { fitScene, type FitResult } from "../fit/fitter";
@@ -20,7 +21,7 @@ const NOT_LAYOUT = new Set<Issue["kind"]>(["missing-price", "missing-glyph", "lo
 export const layoutIssues = (issues: Issue[]) => issues.filter((i) => !NOT_LAYOUT.has(i.kind));
 
 /** Problems that mean the plan put too much in too little space: the planner should choose again. */
-const LAYOUT_PROBLEMS = new Set<Issue["kind"]>(["overflow", "price-wrapped", "qr-too-small", "off-page", "overlap", "outside-margin", "unsafe-area"]);
+const LAYOUT_PROBLEMS = new Set<Issue["kind"]>(["overflow", "price-wrapped", "qr-too-small", "off-page", "overlap", "outside-margin", "unsafe-area", "dropped-content", "repeated-content"]);
 
 export const PLAN_SYSTEM = `You are the art director for a design tool that makes menus, price lists and posters. For one format, you choose a composition from the style's layout grammar and set its parameters. Code turns your plan into a grid layout, fits the text with the real fonts, and checks it, so you never give positions or sizes.
 
@@ -45,8 +46,9 @@ Posters (offers, events, announcements)
 - columns may be empty. List items only when the poster is about them, at most 2 columns and about 8 lines on a post or table tent.
 - poster-type when there is no photo worth showing or the poster is already busy; poster-photo when a photo carries the mood; poster-band for a sale or deal whose offer line is the message.
 - qr: true only when the brief has a link and the format is printed (A4, A5, table tent).
+- pages: leave it out for one page. When a poster has more than one page holds at a readable size (several figures, a long table or many steps), set 2 or more, up to the format's maxPages: a carousel for posts, slides for a slide, both sides for A4 and A5. Code splits the content across them in order, with nothing left out; the first page leads with the headline and the last closes with the call to action. Prefer more pages to leaving content out or squeezing it small.
 
-If a previous plan failed, its problems are listed. Fix them: fewer or different sections, more or fewer columns, a smaller photo, or another composition.`;
+If a previous plan failed, its problems are listed. Fix them: fewer or different sections, more or fewer columns, a smaller photo, another composition, or for a poster more pages.`;
 
 export interface PlanAttempt {
   source: "model" | "rules";
@@ -90,6 +92,8 @@ export async function planScene(args: {
   format: FormatId;
   style?: StyleId;
   retries?: number;
+  /** The owner chose how many pages: every plan tried runs to exactly that many. */
+  pages?: number;
 }): Promise<PlanResult> {
   const { browser, brief, format } = args;
   const styleId = args.style ?? brief.style;
@@ -99,6 +103,7 @@ export async function planScene(args: {
   const usage: Usage[] = [];
   const overrides = brief.accentColor ? { accent: brief.accentColor } : {};
 
+  const fixed = (plan: LayoutPlan): LayoutPlan => (args.pages ? { ...plan, pages: args.pages } : plan);
   const evaluate = async (plan: LayoutPlan): Promise<Evaluated> => {
     const errors = checkPlan(brief.menu, format, styleId, plan, brief.menuUrl);
     if (errors.length) return { errors, issues: [] };
@@ -141,7 +146,7 @@ export async function planScene(args: {
       let plan: LayoutPlan;
       try {
         const result = await args.model.generate({ task: "plan", system: PLAN_SYSTEM, user, schema: LayoutPlan, effort: "medium" });
-        plan = result.output;
+        plan = fixed(result.output);
         usage.push(result.usage);
       } catch (err) {
         if (isFatalModelError(err)) throw err;
@@ -166,7 +171,13 @@ ${JSON.stringify(plan)}
   }
 
   // Rule-based ladder: the default plan, then lighter variants, until one fits.
-  for (const plan of fallbackPlans(brief, format, styleId)) {
+  const seen = new Set<string>();
+  for (const proposed of fallbackPlans(brief, format, styleId)) {
+    const plan = fixed(proposed);
+    // With the page count fixed, the paged variants repeat the ones before them.
+    const key = JSON.stringify({ ...plan, rationale: "" });
+    if (seen.has(key)) continue;
+    seen.add(key);
     const result = await evaluate(plan);
     consider(plan, "rules", result);
     if (result.scene && result.issues.filter((i) => LAYOUT_PROBLEMS.has(i.kind)).length === 0) break;
@@ -182,7 +193,7 @@ export function planRequest(brief: Brief, format: FormatId, style: StyleId): str
 
 ${JSON.stringify(
   {
-    format: { id: format, name: spec.name, role: spec.role, maxColumns: spec.maxColumns },
+    format: { id: format, name: spec.name, role: spec.role, maxColumns: spec.maxColumns, ...(kindOf(brief.menu).layout === "poster" ? { maxPages: spec.maxPages } : {}) },
     style,
     kind: kindOf(brief.menu).name,
     compositions: compositionsFor(format, style, kindOf(brief.menu).layout),
@@ -254,6 +265,18 @@ function* fallbackPlans(brief: Brief, format: FormatId, style: StyleId): Generat
     // Less to place: a smaller photo, then no photo, then no list, then no QR code.
     if (base.hero !== "small" && base.composition === "poster-photo") yield { ...base, hero: "small" };
     yield { ...base, composition: "poster-type", hero: "none" };
+    // Before anything is left out: the same content across more pages, a carousel or both sides.
+    const max = FORMATS[format].maxPages;
+    if (max > 1) {
+      const typeOnly: LayoutPlan = { ...base, composition: "poster-type", hero: "none" };
+      const comp = COMPOSITIONS[base.composition];
+      const ctx = { menu, format: FORMATS[format], style: getStyle(style), plan: base, qrUrl: brief.menuUrl };
+      const start = Math.max(2, comp.poster ? pagesNeeded(ctx, comp.poster, max) : 2);
+      for (let n = start; n <= Math.min(max, start + 2); n++) {
+        yield { ...base, pages: n };
+        if (base.composition !== "poster-type") yield { ...typeOnly, pages: n };
+      }
+    }
     if (base.columns.length) yield { ...base, composition: "poster-type", hero: "none", columns: [] };
     if (base.qr) yield { ...base, composition: "poster-type", hero: "none", columns: [], qr: false };
     return;

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "tandoor-lane-a4",
-  "format": "a4-menu",
+  "format": "a4",
   "menu": "tandoor-lane",
   "canvas": {
     "w": 210,

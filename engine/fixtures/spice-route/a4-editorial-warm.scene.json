@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "spice-route-a4",
-  "format": "a4-menu",
+  "format": "a4",
   "menu": "spice-route",
   "canvas": {
     "w": 210,

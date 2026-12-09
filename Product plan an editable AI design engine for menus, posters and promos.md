@@ -115,6 +115,7 @@ A project holds one **menu document** and one **scene** per format. Both are ver
 | `version` | Schema version, for migrations | System |
 | `menu` | ID of the menu document this scene renders | System |
 | `canvas` | Size, unit, bleed, safe area, grid (columns, rows, gutter, margin) | Brief parser, layout planner |
+| `pages` | How many pages the scene runs to: 1, or a sequence (a carousel, slides, both sides of a leaflet). Every page has the canvas size and grid; each node names its `page` | Layout planner, editor |
 | `style` | Style ID plus any token overrides (palette, type scale) | Style picker, editor |
 | `assets` | Asset records: source, licence, focal point, crop, processing applied | Asset service |
 | `nodes` | Visual elements keyed by ID: type, grid slot, z-order, type role, fit rules, bindings to the menu document and to `assets` | Layout planner, text fitter, editor |
@@ -135,6 +136,8 @@ A project holds one **menu document** and one **scene** per format. Both are ver
 | `table` | Column headings and rows of cells, such as a timetable or a comparison | Any poster |
 
 Sections and items stay as they are, so a price list is a menu without diet marks, and an offer poster can still list a few products with prices. Bindings use the `content:` prefix (`content:/blocks/headline/text`); the older `menu:` prefix still works. Tier 2 adds blocks for stats, charts, steps and tables (built in step C), and later people, together with the node types that draw them: `stat`, `chart`, `steps` and `table` nodes bind to a whole block (`content:/blocks/sales`). Charts are horizontal bars in one colour from a zero baseline, each value printed at its bar's tip; two checks guard them. Every number printed on the page must be one the content holds, and every bar's length must be its value's share of the longest. The brief's guards check the other link: every figure in the content comes from the input, and a bar's printed figure contains the number it is drawn from.
+
+**Page sequences** (built in step D). A poster too full for one page runs across several instead of losing content: the planner sets `pages`, and code splits the content. The first page leads with the headline, photo and offer; the body flows on in the poster's order; the call to action, QR code and fine print close the last page. Later pages carry the business name small at the top. A chart, table or steps list can break between rows, never leaving fewer than two on a page, and its node then shows a `range` of rows. A table repeats its header, steps keep counting, and a split chart keeps one scale and one baseline on every page. One type scale holds across the pages. A coverage check confirms that every block is on some page and every row prints exactly once. The rule-based planner adds pages only when one page overflows, and before any fallback that would leave content out. Formats allow up to 10 pages (2 for A4 and A5, 1 for a table tent). The owner can add or remove a page in the editor. Export gives one PNG per page and a multi-page PDF.
 
 Everything is keyed by ID rather than stored in arrays, and order is kept in explicit `order` lists. A patch path such as `/items/m1/prices/1/amount` or `/nodes/hero/frame/x` therefore stays valid when dishes are reordered or two edits arrive together.
 
@@ -355,7 +358,7 @@ If a gate fails, the next phase waits. A failed gate in phase 1 or 2 usually mea
 | A · Content kinds | Content document with `kind` and blocks, the `content:` binding, a kind-aware brief parser, a content panel that edits blocks | Every menu test and the 45-layout rules sweep pass unchanged; one non-menu kind runs through the brief, planner, fitter, editor and export |
 | B · Tier 1 | Price list, offer, event and announcement kinds, with poster compositions and styles for them; a test set of 30 real briefs per kind | Per kind: 80% valid on the first pass and 95% with zero issues; owners pick ours or tie in 50% of blind pairs against designer-made posters |
 | C · Infographics | `stat`, `chart`, `steps` and `table` nodes and their checks; a stat-poster and a chart kind | Every number on the page matches the input (checked automatically, 100%); 95% with zero issues; a designer rates them 4/5 or higher |
-| D · Multi-page | Page-sequence scenes, carousels and two-page explainers | Content flows across pages with nothing dropped; 95% with zero issues |
+| D · Multi-page | Page-sequence scenes, carousels and two-page explainers (posters built; multi-page menus and brochures next) | Content flows across pages with nothing dropped; 95% with zero issues |
 
 ## Risks and open questions
 

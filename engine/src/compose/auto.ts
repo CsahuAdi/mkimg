@@ -5,7 +5,7 @@ import { summarizeSections, type SectionSummary } from "./content";
 import { FORMATS, type FormatId } from "./formats";
 
 /** Printed lines (headings, dishes, add-ons) a promo shows at most: posts and cards are read at a glance. */
-export const PROMO_LINES: Partial<Record<FormatId, number>> = { "instagram-post": 8, "instagram-story": 10, "a5-card": 22, "table-tent": 14 };
+export const PROMO_LINES: Partial<Record<FormatId, number>> = { "instagram-post": 8, "portrait-post": 10, "instagram-story": 10, a5: 22, "table-tent": 14, slide: 24 };
 
 /**
  * Splits sections, in reading order, into `k` columns so the longest column is as short as possible.
@@ -76,11 +76,11 @@ export function defaultPlan(menu: MenuDocument, format: FormatId, style: string,
   const allowed = compositionsFor(format, style);
   const composition =
     opts.composition ??
-    (format === "a4-menu" && dishes >= 25 ? "text-only" : PREFERENCE.find((id) => allowed.includes(id) && id !== "text-only" && id !== "offset-hero") ?? allowed[0]!);
+    (format === "a4" && dishes >= 25 ? "text-only" : PREFERENCE.find((id) => allowed.includes(id) && id !== "text-only" && id !== "offset-hero") ?? allowed[0]!);
   const lines = sections.reduce((n, s) => n + s.lines + 1, 0);
   // Price variants make lines wide, so they get fewer, wider columns.
   const wide = sections.some((s) => s.hasVariants);
-  let k = Math.min(spec.maxColumns, format === "a4-menu" ? (lines > (wide ? 80 : 55) ? 3 : 2) : lines > 14 && !wide ? 2 : 1);
+  let k = Math.min(spec.maxColumns, format === "a4" ? (lines > (wide ? 80 : 55) ? 3 : 2) : lines > 14 && !wide ? 2 : 1);
   if (composition === "stacked") k = 1;
   if (sections.length === 0) throw new Error(`Menu "${menu.id}" has no dishes to show`);
   let columns: string[][];
@@ -93,7 +93,7 @@ export function defaultPlan(menu: MenuDocument, format: FormatId, style: string,
     columns = balanceColumns(sections, Math.min(k, sections.length));
   }
   const photo = composition === "text-only" ? "none" : dishes > 20 ? "small" : "medium";
-  const qr = Boolean(opts.qrUrl) && ["a4-menu", "a5-card", "table-tent"].includes(format);
+  const qr = Boolean(opts.qrUrl) && ["a4", "a5", "table-tent"].includes(format);
   return {
     composition,
     columns,
@@ -115,7 +115,7 @@ function defaultPosterPlan(menu: MenuDocument, format: FormatId, style: string, 
   const allowed = compositionsFor(format, style, "poster");
   // A sale leads with its offer on a band; other posters with a photo unless the page is busy.
   // Figures carry a page of their own: a photo beside them only takes their room.
-  const crowded = (busy && (format === "table-tent" || format === "instagram-post")) || parts.figures.length > 0;
+  const crowded = (busy && (format === "table-tent" || format === "instagram-post" || format === "slide")) || parts.figures.length > 0;
   const composition = opts.composition ?? (menu.kind === "offer" && parts.offer ? "poster-band" : crowded ? "poster-type" : "poster-photo");
   const k = sections.length > 1 && FORMATS[format].maxColumns > 1 ? 2 : 1;
   return {
@@ -123,7 +123,7 @@ function defaultPosterPlan(menu: MenuDocument, format: FormatId, style: string, 
     columns: sections.length ? balanceColumns(sections, Math.min(k, sections.length)) : [],
     hero: composition !== "poster-photo" ? "none" : sections.length || parts.details.length > 2 ? "small" : "medium",
     listVariant: "dotted-leader",
-    qr: Boolean(opts.qrUrl) && ["a4-menu", "a5-card", "table-tent"].includes(format),
+    qr: Boolean(opts.qrUrl) && ["a4", "a5", "table-tent"].includes(format),
     rationale: "Rule-based default",
   };
 }

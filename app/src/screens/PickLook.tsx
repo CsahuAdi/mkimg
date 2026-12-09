@@ -20,7 +20,7 @@ export function PickLook(props: { meta: Meta; brief: Brief; onBack: () => void; 
   const [ai, setAi] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const format = brief.formats.includes('a4-menu') ? 'a4-menu' : brief.formats[0]!
+  const format = brief.formats.includes('a4') ? 'a4' : brief.formats[0]!
 
   const previews = useMemo(() => {
     const out: Record<string, Scene | undefined> = {}

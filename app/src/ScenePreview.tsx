@@ -10,20 +10,23 @@ export function pagePx(scene: Scene): { w: number; h: number; unitPx: number } {
   return { w: scene.canvas.w * unitPx, h: scene.canvas.h * unitPx, unitPx }
 }
 
-export function sceneHtml(menu: MenuDocument, scene: Scene): string {
+/** The scene as HTML, showing one page of a page sequence (the first by default). */
+export function sceneHtml(menu: MenuDocument, scene: Scene, page = 0): string {
   const style = getStyle(scene.style.id)
-  return renderScene({ menu, scene, style }, { fontCss: fontImport(style.id, JSON.stringify(menu.items)) })
+  const html = renderScene({ menu, scene, style }, { fontCss: fontImport(style.id, JSON.stringify(menu.items)) })
+  if (scene.pages <= 1) return html
+  return html.replace('</head>', `<style>.ms-page:not([data-page="${page}"]){display:none}</style></head>`)
 }
 
 /**
  * A scene rendered by the engine's own renderer in an iframe, so the design's CSS cannot touch the
  * app's and the app's cannot touch the design. `scale` shrinks it to fit.
  */
-export const ScenePreview = forwardRef<HTMLIFrameElement, { menu: MenuDocument; scene: Scene; scale: number; onLoad?: () => void }>(function ScenePreview(
-  { menu, scene, scale, onLoad },
+export const ScenePreview = forwardRef<HTMLIFrameElement, { menu: MenuDocument; scene: Scene; scale: number; page?: number; onLoad?: () => void }>(function ScenePreview(
+  { menu, scene, scale, page = 0, onLoad },
   ref,
 ) {
-  const html = useMemo(() => sceneHtml(menu, scene), [menu, scene])
+  const html = useMemo(() => sceneHtml(menu, scene, page), [menu, scene, page])
   const { w, h } = pagePx(scene)
   return (
     <div style={{ width: w * scale, height: h * scale, overflow: 'hidden', flex: 'none' }}>

@@ -29,21 +29,21 @@ const post = async (path: string, body: unknown) => {
 describe("editor API", () => {
   it("makes a project, changes a price, undoes it, and exports every format as one zip", async () => {
     const started = performance.now();
-    const created = await post("/api/projects/sample", { fixture: "spice-route", formats: ["a4-menu", "table-tent", "instagram-post"] });
+    const created = await post("/api/projects/sample", { fixture: "spice-route", formats: ["a4", "table-tent", "instagram-post"] });
     expect(created.status).toBe(200);
     const id = created.data.project.id as string;
-    expect(Object.keys(created.data.project.scenes)).toEqual(["a4-menu", "table-tent", "instagram-post"]);
+    expect(Object.keys(created.data.project.scenes)).toEqual(["a4", "table-tent", "instagram-post"]);
 
     const priced = await post(`/api/projects/${id}/actions`, { type: "set-price", item: "butter-chicken", amount: 450 });
     expect(priced.status).toBe(200);
     expect(priced.data.project.menu.items["butter-chicken"].prices[0].amount).toBe(450);
-    expect(priced.data.refit).toEqual(["a4-menu", "table-tent", "instagram-post"]);
+    expect(priced.data.refit).toEqual(["a4", "table-tent", "instagram-post"]);
     expect(priced.data.canUndo).toBe(true);
 
     const res = await fetch(`${base}/api/projects/${id}/export.zip`);
     expect(res.headers.get("content-type")).toBe("application/zip");
     const files = Object.keys(unzipSync(new Uint8Array(await res.arrayBuffer()))).sort();
-    expect(files).toEqual(["a4-menu.pdf", "a4-menu.png", "instagram-post.png", "table-tent.pdf", "table-tent.png"]);
+    expect(files).toEqual(["a4.pdf", "a4.png", "instagram-post.png", "table-tent.pdf", "table-tent.png"]);
     // The Phase 3 gate gives an owner two minutes for this; the machine's share is a few seconds.
     expect(performance.now() - started).toBeLessThan(30_000);
 
@@ -60,7 +60,7 @@ describe("editor API", () => {
 
   it("previews a menu fitted in every style", async () => {
     const menu = JSON.parse(await readFile(join(import.meta.dirname, "..", "fixtures", "corner-kettle", "menu.json"), "utf8"));
-    const { status, data } = await post("/api/previews", { menu, format: "a4-menu" });
+    const { status, data } = await post("/api/previews", { menu, format: "a4" });
     expect(status).toBe(200);
     expect(Object.keys(data.scenes)).toEqual(["editorial-warm", "street-bold", "clean-modern"]);
     for (const scene of Object.values(data.scenes) as { canvas: { typeScale: number } }[]) expect(scene.canvas.typeScale).toBeGreaterThan(1);
@@ -68,7 +68,7 @@ describe("editor API", () => {
 
   it("answers bad requests with what is wrong", async () => {
     expect((await post("/api/projects/nope/actions", { type: "undo" })).status).toBe(404);
-    const created = await post("/api/projects/sample", { fixture: "corner-kettle", formats: ["a5-card"] });
+    const created = await post("/api/projects/sample", { fixture: "corner-kettle", formats: ["a5"] });
     const id = created.data.project.id as string;
     const bad = await post(`/api/projects/${id}/actions`, { type: "set-price", item: "nope", amount: 1 });
     expect(bad).toMatchObject({ status: 400, data: { error: 'No dish "nope"' } });

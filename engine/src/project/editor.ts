@@ -6,6 +6,9 @@ import { STYLE_IDS } from "../brief/schema";
 import { exportScene, type ExportFormat } from "../export/export";
 import { fitScene } from "../fit/fitter";
 import { applySceneOps, editMenu, editScene, EditRejected } from "../patch/apply";
+import { FORMAT_IDS, FORMATS, formatId, type FormatId } from "../compose/formats";
+import { kindOf } from "../kinds";
+import { planScene } from "../plan/planner";
 import { Id, type ContentKind, type MenuDocument, type PatchOp, type Scene } from "../schema";
 import { getStyle } from "../styles";
 import { ContentAction, contentOps, issueKey, Project, type ProjectIssue } from "./project";
@@ -20,6 +23,8 @@ export const LayoutAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reset-node"), format: z.string().min(1), node: Id }),
   /** Every format switches style; elements the owner placed stay where they are. */
   z.object({ type: z.literal("set-style"), style: z.enum(STYLE_IDS) }),
+  /** A poster runs across this many pages (a carousel, slides, both sides): laid out again from its content. */
+  z.object({ type: z.literal("set-pages"), format: z.string().min(1), pages: z.int().min(1).max(10) }),
   z.object({ type: z.literal("dismiss-issue"), key: z.string().min(1) }),
   z.object({ type: z.literal("undo") }),
   z.object({ type: z.literal("redo") }),
@@ -102,6 +107,26 @@ export class ProjectEditor {
         await this.commit(fitted, before);
         break;
       }
+      case "set-pages": {
+        const scene = this.sceneOf(action.format);
+        const format = action.format as FormatId;
+        if (!FORMAT_IDS.includes(format)) throw new EditRejected(`Unknown format "${action.format}"`);
+        if (kindOf(p.menu).layout !== "poster") throw new EditRejected("Only posters run across pages for now");
+        if (action.pages > FORMATS[format].maxPages) throw new EditRejected(`${FORMATS[format].name} runs to at most ${FORMATS[format].maxPages} page(s)`);
+        const qrUrl = Object.values(scene.nodes).find((n) => n.type === "qr")?.url;
+        const { accent } = scene.style.overrides;
+        const style = scene.style.id as (typeof STYLE_IDS)[number];
+        const brief = { menu: p.menu, formats: p.formats as FormatId[], style, styleFromOwner: true, tone: [], questions: [], assumptions: [], ...(qrUrl ? { menuUrl: qrUrl } : {}), ...(accent ? { accentColor: accent } : {}) };
+        const result = await planScene({ browser: this.browser, brief, format, pages: action.pages });
+        if (!result.scene) throw new EditRejected(`No layout fits on ${action.pages} page(s)`);
+        // The owner's photo and colours carry over; the layout is new.
+        const hero = scene.assets.hero;
+        const laidOut: Scene = { ...result.scene, style: scene.style, history: scene.history, ...(hero && result.scene.assets.hero ? { assets: { ...result.scene.assets, hero } } : {}) };
+        refit = [action.format];
+        const issues = { ...p.issues, [action.format]: result.issues.map((i) => ({ kind: i.kind, ...(i.nodeId ? { nodeId: i.nodeId } : {}), ...(i.itemId ? { itemId: i.itemId } : {}), detail: i.detail })) };
+        await this.commit({ ...p, scenes: { ...p.scenes, [action.format]: laidOut }, issues }, before);
+        break;
+      }
       case "move-node":
       case "reset-node": {
         const scene = this.sceneOf(action.format);
@@ -114,7 +139,14 @@ export class ProjectEditor {
       default: {
         const menu = editMenu(p.menu, contentOps(p.menu, action), "user", this.now());
         refit = p.formats;
-        const scenes = action.type === "set-block-url" ? this.followLink(p, action.block, action.url) : p.scenes;
+        const linked = action.type === "set-block-url" ? this.followLink(p, action.block, action.url) : p.scenes;
+        // A figure split across pages that gained or lost rows is dealt out again.
+        const scenes = Object.fromEntries(
+          Object.entries(linked).map(([format, scene]) => {
+            const ops = rangeOps(scene, menu);
+            return [format, ops.length ? editScene(scene, ops, "ai", this.now()) : scene];
+          }),
+        );
         await this.commit(await this.fitAll({ ...p, menu, scenes }, refit), before);
       }
     }
@@ -240,9 +272,54 @@ export async function exportProject(browser: Browser, p: Project, outDir: string
       const scene = p.scenes[format]!;
       const formats: ExportFormat[] = scene.canvas.unit === "mm" ? ["pdf", "png"] : ["png"];
       const { files, report } = await exportScene(browser, { menu: p.menu, scene, style: getStyle(scene.style.id) }, { outDir, basename: format, formats });
-      return { format, files: formats.map((f) => files[f]!).filter(Boolean), issues: report.issues.length };
+      const all = formats.flatMap((f) => (f === "png" ? (files.pngPages ?? []) : files[f] ? [files[f]!] : []));
+      return { format, files: all, issues: report.issues.length };
     }),
   );
+}
+
+/**
+ * A figure split across pages keeps each page's share of its rows when the rows change: pages hold
+ * what they held, cut to what is left, and the last takes any new rows. A page left with none of
+ * them loses that piece. So the pages always show every row once.
+ */
+export function rangeOps(scene: Scene, menu: MenuDocument): PatchOp[] {
+  const byBlock = new Map<string, { id: string; range: [number, number] }[]>();
+  for (const [id, node] of Object.entries(scene.nodes)) {
+    if ((node.type !== "chart" && node.type !== "steps" && node.type !== "table") || !node.range) continue;
+    const list = byBlock.get(node.bind) ?? [];
+    list.push({ id, range: node.range });
+    byBlock.set(node.bind, list);
+  }
+  const ops: PatchOp[] = [];
+  for (const [bind, pieces] of byBlock) {
+    const block = menu.blocks[bind.replace(/^(content|menu):\/blocks\//, "")];
+    const n = block?.type === "chart" || block?.type === "table" ? block.rows.length : block?.type === "steps" ? block.items.length : 0;
+    pieces.sort((a, b) => a.range[0] - b.range[0]);
+    let from = 0;
+    pieces.forEach((piece, i) => {
+      const to = i === pieces.length - 1 ? n : Math.min(n, from + (piece.range[1] - piece.range[0]));
+      const path = `/nodes/${piece.id.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+      if (to <= from) ops.push({ op: "remove", path });
+      else if (to - from === n) ops.push({ op: "remove", path: `${path}/range` });
+      else if (from !== piece.range[0] || to !== piece.range[1]) ops.push({ op: "replace", path: `${path}/range`, value: [from, to] });
+      from = Math.max(from, to);
+    });
+  }
+  return ops;
+}
+
+/** A project saved before formats were renamed ("a4-menu" → "a4") opens under the current ids. */
+function renameFormats(raw: Record<string, unknown>): Record<string, unknown> {
+  const rekey = (o: unknown) => (o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [formatId(k), v])) : o);
+  const scenes = rekey(raw.scenes) as Record<string, Record<string, unknown>> | undefined;
+  for (const scene of Object.values(scenes ?? {})) if (typeof scene.format === "string") scene.format = formatId(scene.format);
+  return {
+    ...raw,
+    ...(Array.isArray(raw.formats) ? { formats: raw.formats.map((f) => (typeof f === "string" ? formatId(f) : f)) } : {}),
+    ...(scenes ? { scenes } : {}),
+    ...(raw.issues ? { issues: rekey(raw.issues) } : {}),
+  };
 }
 
 /** Projects as JSON files, one per project. Writes go through a temporary file so a crash never leaves half a project. */
@@ -261,7 +338,7 @@ export class ProjectStore {
 
   async get(id: string): Promise<Project> {
     if (!Id.safeParse(id).success) throw new EditRejected(`Bad project id "${id}"`);
-    return Project.parse(JSON.parse(await readFile(join(this.dir, `${id}.json`), "utf8")));
+    return Project.parse(renameFormats(JSON.parse(await readFile(join(this.dir, `${id}.json`), "utf8"))));
   }
 
   async save(p: Project): Promise<void> {

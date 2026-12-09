@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api, type Meta } from '../api'
 import { formatName } from '../describe'
+import type { ContentKind } from '../engine'
 import { Onboarding } from './Onboarding'
 
 type Summary = Awaited<ReturnType<typeof api.projects>>['projects'][number]
 
-export function Home(props: { meta: Meta; onNew: () => void; onOpen: (id: string) => void; onSample: (fixture: string) => Promise<void> }) {
+/** Home: what you can make, each with a sample to open, then your own designs. */
+export function Home(props: { meta: Meta; onNew: (kind?: ContentKind) => void; onOpen: (id: string) => void; onSample: (fixture: string) => Promise<void> }) {
   const [projects, setProjects] = useState<Summary[]>()
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
@@ -28,41 +30,55 @@ export function Home(props: { meta: Meta; onNew: () => void; onOpen: (id: string
     <Onboarding onHome={() => undefined}>
       <div style={{ display: 'flex', alignItems: 'end', gap: 16, marginBottom: 8 }}>
         <div style={{ flex: 1 }}>
-          <h1>Your designs</h1>
-          <p className="muted">Menus, price lists and posters. Enter your content once; every format follows it.</p>
+          <h1>What are you making?</h1>
+          <p className="muted">Paste what you already have. Every word and number stays yours, and every format follows the one copy.</p>
         </div>
-        <button className="btn btn-primary btn-big" onClick={props.onNew}>
-          Start something new
+        <button className="btn btn-big" onClick={() => props.onNew()}>
+          Not sure? Paste it and we'll tell
         </button>
       </div>
       {error && <div className="error">{error}</div>}
-      {projects?.length === 0 && <p className="faint" style={{ marginTop: 24 }}>Nothing here yet.</p>}
-      <div className="project-list">
-        {projects?.map((p) => (
-          <button key={p.id} className="card project-card" onClick={() => props.onOpen(p.id)}>
-            <strong>{p.name}</strong>
-            <p className="faint" style={{ marginTop: 6, fontSize: 13 }}>
-              {p.formats.map((f) => formatName(f, p.kind)).join(' · ')}
-            </p>
-            <p className="faint" style={{ marginTop: 4, fontSize: 12 }}>
-              Edited {new Date(p.updatedAt).toLocaleString()}
-            </p>
-          </button>
-        ))}
+      <div className="kind-grid">
+        {props.meta.kinds.map((k) => {
+          const samples = props.meta.samples.filter((s) => s.kind === k.id)
+          return (
+            <div key={k.id} className="card kind-card">
+              <button className="kind-main" onClick={() => props.onNew(k.id)}>
+                <strong>{k.name}</strong>
+                <span className="muted">{k.tagline}</span>
+                <span className="faint kind-formats">{k.defaultFormats.map((f) => formatName(f, k.id)).join(' · ')}</span>
+              </button>
+              {samples.length > 0 && (
+                <div className="kind-samples">
+                  <span className="faint">Sample:</span>
+                  {samples.map((s) => (
+                    <button key={s.id} className="link" disabled={Boolean(busy)} onClick={() => sample(s.id)}>
+                      {busy === s.id ? 'Designing…' : s.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        })}
       </div>
-      {props.meta.samples.length > 0 && (
-        <div style={{ marginTop: 40 }}>
-          <div className="label" style={{ marginBottom: 10 }}>
-            Or try a sample, no AI needed
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            {props.meta.samples.map((f) => (
-              <button key={f} className="chip" disabled={Boolean(busy)} onClick={() => sample(f)}>
-                {busy === f ? 'Designing…' : f.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase())}
+      {projects && projects.length > 0 && (
+        <>
+          <h2 style={{ marginTop: 40 }}>Your designs</h2>
+          <div className="project-list">
+            {projects.map((p) => (
+              <button key={p.id} className="card project-card" onClick={() => props.onOpen(p.id)}>
+                <strong>{p.name}</strong>
+                <p className="faint" style={{ marginTop: 6, fontSize: 13 }}>
+                  {props.meta.kinds.find((k) => k.id === p.kind)?.name} · {p.formats.map((f) => formatName(f, p.kind)).join(' · ')}
+                </p>
+                <p className="faint" style={{ marginTop: 4, fontSize: 12 }}>
+                  Edited {new Date(p.updatedAt).toLocaleString()}
+                </p>
               </button>
             ))}
           </div>
-        </div>
+        </>
       )}
     </Onboarding>
   )

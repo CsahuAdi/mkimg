@@ -121,5 +121,5 @@ describe("scene", () => {
 });
 
 function base() {
-  return { z: 0, placement: "auto" as const, bleed: "none" as const, valign: "start" as const, userSet: [], snapped: [] };
+  return { page: 0, z: 0, placement: "auto" as const, bleed: "none" as const, valign: "start" as const, userSet: [], snapped: [] };
 }

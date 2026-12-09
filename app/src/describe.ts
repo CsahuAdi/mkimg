@@ -77,6 +77,10 @@ export function issueText(p: Project, format: string, issue: OpenIssue): string 
       return `${node} shows a number that is not in your content`
     case 'chart-misdrawn':
       return `${node} draws a bar at the wrong length`
+    case 'dropped-content':
+      return `Part of your content is on no page: ${issue.detail}`
+    case 'repeated-content':
+      return `Part of your content prints twice: ${issue.detail}`
     default:
       return issue.detail
   }

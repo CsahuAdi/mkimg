@@ -63,6 +63,8 @@ export function sceneCss(scene: Scene, style: StyleDefinition): string {
     `position:relative;overflow:hidden;width:${num(canvas.w)}${u};height:${num(canvas.h)}${u};`,
     `background:var(--ms-paper);color:var(--ms-ink);font-family:var(--ms-font-body);`,
     `-webkit-print-color-adjust:exact;print-color-adjust:exact;font-kerning:normal;text-rendering:geometricPrecision}`,
+    // A page sequence prints one page per sheet; on screen the pages stack.
+    `.ms-page:not(:last-of-type){break-after:page}`,
     `.ms-grid{position:absolute;inset:${num(grid.margin)}${u};display:grid;`,
     `grid-template-columns:repeat(${grid.cols},minmax(0,1fr));grid-template-rows:repeat(${grid.rows},minmax(0,1fr));`,
     `column-gap:${num(grid.gutter)}${u};row-gap:${num(grid.gutter)}${u}}`,

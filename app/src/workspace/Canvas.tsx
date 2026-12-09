@@ -18,15 +18,17 @@ const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 const SNAP_PX = 6
 
 /** Elements the owner can pick and move: the page's top-level nodes (a group moves its children with it). */
-export function topLevelIds(scene: Scene): string[] {
+export function topLevelIds(scene: Scene, page = 0): string[] {
   const grouped = new Set(Object.values(scene.nodes).flatMap((n) => (n.type === 'group' ? n.children : [])))
-  return Object.keys(scene.nodes).filter((id) => !grouped.has(id))
+  return Object.keys(scene.nodes).filter((id) => !grouped.has(id) && (scene.nodes[id]!.page ?? 0) === page)
 }
 
 export function Canvas(props: {
   menu: MenuDocument
   scene: Scene
   scale: number
+  /** The page of a page sequence being edited. */
+  page?: number
   selected?: string
   snap: boolean
   showGrid: boolean
@@ -41,11 +43,12 @@ export function Canvas(props: {
   const [drag, setDrag] = useState<Drag>()
   const { w, h, unitPx } = pagePx(scene)
   const k = unitPx * scale // screen px per canvas unit
-  const ids = useMemo(() => topLevelIds(scene), [scene])
+  const pageIndex = props.page ?? 0
+  const ids = useMemo(() => topLevelIds(scene, pageIndex), [scene, pageIndex])
 
   const measure = useCallback(() => {
     const doc = frame.current?.contentDocument
-    const page = doc?.querySelector('.ms-page')
+    const page = doc?.querySelector(`.ms-page[data-page="${pageIndex}"]`) ?? doc?.querySelector('.ms-page')
     if (!doc || !page) return
     const origin = page.getBoundingClientRect()
     const out: Record<string, Rect> = {}
@@ -57,7 +60,7 @@ export function Canvas(props: {
     }
     setBoxes(out)
     props.onMeasured?.(out)
-  }, [ids, unitPx, props])
+  }, [ids, unitPx, props, pageIndex])
 
   const onLoad = () => {
     const doc = frame.current?.contentDocument
@@ -154,7 +157,7 @@ export function Canvas(props: {
 
   return (
     <div className="page-wrap" style={{ width: w * scale, height: h * scale }}>
-      <ScenePreview ref={frame} menu={props.menu} scene={scene} scale={scale} onLoad={onLoad} />
+      <ScenePreview ref={frame} menu={props.menu} scene={scene} scale={scale} page={pageIndex} onLoad={onLoad} />
       <div className="overlay" onPointerDown={onDown} onPointerMove={onPointerMove} onPointerUp={onUp} onPointerLeave={() => setHover(undefined)}>
         {props.showGrid &&
           Array.from({ length: grid.cols }, (_, i) => <div key={i} className="grid-col" style={{ left: (grid.margin + i * (colW + grid.gutter)) * k, width: colW * k }} />)}

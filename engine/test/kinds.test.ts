@@ -35,9 +35,9 @@ describe("content kinds", () => {
   });
 
   it("names formats the way the owner would", () => {
-    expect(formatLabel("menu", "a4-menu")).toBe("A4 menu");
-    expect(formatLabel("price-list", "a4-menu")).toBe("A4 price list");
-    expect(formatLabel("event", "a5-card")).toBe("A5 flyer");
+    expect(formatLabel("menu", "a4")).toBe("A4 menu");
+    expect(formatLabel("price-list", "a4")).toBe("A4 price list");
+    expect(formatLabel("event", "a5")).toBe("A5 flyer");
   });
 
   it("sorts a poster's blocks into the parts the compositions place", async () => {
@@ -50,16 +50,16 @@ describe("content kinds", () => {
   });
 
   it("offers poster compositions only to poster kinds", async () => {
-    expect(compositionsFor("a4-menu", "editorial-warm", "poster")).toEqual(["poster-type", "poster-photo", "poster-band"]);
-    expect(compositionsFor("a4-menu", "editorial-warm")).not.toContain("poster-type");
+    expect(compositionsFor("a4", "editorial-warm", "poster")).toEqual(["poster-type", "poster-photo", "poster-band"]);
+    expect(compositionsFor("a4", "editorial-warm")).not.toContain("poster-type");
     const menu = await load("jazz-night");
-    const plan = { ...defaultPlan(menu, "a4-menu", "editorial-warm"), composition: "masthead-columns" as const };
-    expect(checkPlan(menu, "a4-menu", "editorial-warm", plan).join()).toMatch(/poster/);
+    const plan = { ...defaultPlan(menu, "a4", "editorial-warm"), composition: "masthead-columns" as const };
+    expect(checkPlan(menu, "a4", "editorial-warm", plan).join()).toMatch(/poster/);
     // The band is built around an offer line; an event has none.
-    const band = { ...defaultPlan(menu, "a4-menu", "editorial-warm"), composition: "poster-band" as const, hero: "none" as const };
-    expect(checkPlan(menu, "a4-menu", "editorial-warm", band).join()).toMatch(/offer line/);
+    const band = { ...defaultPlan(menu, "a4", "editorial-warm"), composition: "poster-band" as const, hero: "none" as const };
+    expect(checkPlan(menu, "a4", "editorial-warm", band).join()).toMatch(/offer line/);
     const sale = await load("diwali-sale");
-    expect(defaultPlan(sale, "a4-menu", "editorial-warm").composition).toBe("poster-band");
+    expect(defaultPlan(sale, "a4", "editorial-warm").composition).toBe("poster-band");
   });
 });
 
@@ -85,9 +85,11 @@ describe("posters lay out", () => {
       // The headline stays well above the details however the page's type grows.
       const scene = result.scene!;
       const style = getStyle("street-bold");
+      // Found by what they show, not by id: on a page sequence, later pages prefix their ids.
       const pt = (nodeId: string) => {
-        const n = scene.nodes[nodeId]!;
-        if (n.type !== "text") throw new Error(nodeId);
+        const bind = `content:/blocks/${nodeId.replace(/^block-/, "")}/text`;
+        const n = Object.values(scene.nodes).find((x) => "bind" in x && x.bind === bind);
+        if (!n || n.type !== "text") throw new Error(nodeId);
         const size = style.roles[n.role].sizePt * scene.canvas.typeScale * (n.textScale ?? 1);
         return n.fit ? Math.min(Math.max(size, n.fit.minPt), n.fit.maxPt) : size;
       };
@@ -98,14 +100,14 @@ describe("posters lay out", () => {
 
   it("edits a poster line once and every format refits to it", async () => {
     const menu = await load("jazz-night");
-    const brief: Brief = { menu, formats: ["a4-menu", "instagram-story"], style: "clean-modern", styleFromOwner: true, tone: [], questions: [], assumptions: [] };
+    const brief: Brief = { menu, formats: ["a4", "instagram-story"], style: "clean-modern", styleFromOwner: true, tone: [], questions: [], assumptions: [] };
     const scenes: Record<string, Scene> = {};
     for (const format of brief.formats) scenes[format] = (await planScene({ browser, brief, format })).scene!;
     const editor = new ProjectEditor(browser, newProject({ menu, style: "clean-modern", scenes }));
     const headline = posterParts(menu).headline!;
     const text = "Jazz Night with the Riverside Trio and Special Guests from Chennai";
     const { project, refit } = await editor.apply({ type: "set-block-text", block: headline, text });
-    expect(refit).toEqual(["a4-menu", "instagram-story"]);
+    expect(refit).toEqual(["a4", "instagram-story"]);
     for (const format of brief.formats) {
       expect(renderScene({ menu: project.menu, scene: project.scenes[format]!, style: getStyle("clean-modern") })).toContain(text);
       expect(project.issues[format]?.filter((i) => i.kind === "overflow") ?? []).toEqual([]);
@@ -117,12 +119,12 @@ describe("posters lay out", () => {
     const menu = await load("diwali-sale");
     const cta = posterParts(menu).cta!;
     const old = (menu.blocks[cta] as { url: string }).url;
-    const brief: Brief = { menu, formats: ["a4-menu"], style: "editorial-warm", styleFromOwner: true, menuUrl: old, tone: [], questions: [], assumptions: [] };
-    const scene = (await planScene({ browser, brief, format: "a4-menu" })).scene!;
+    const brief: Brief = { menu, formats: ["a4"], style: "editorial-warm", styleFromOwner: true, menuUrl: old, tone: [], questions: [], assumptions: [] };
+    const scene = (await planScene({ browser, brief, format: "a4" })).scene!;
     expect(Object.values(scene.nodes).some((n) => n.type === "qr" && n.url === old)).toBe(true);
-    const editor = new ProjectEditor(browser, newProject({ menu, style: "editorial-warm", scenes: { "a4-menu": scene } }));
+    const editor = new ProjectEditor(browser, newProject({ menu, style: "editorial-warm", scenes: { "a4": scene } }));
     const moved = await editor.apply({ type: "set-block-url", block: cta, url: "https://kala.example/offers" });
-    const qrs = (p: typeof moved.project) => Object.values(p.scenes["a4-menu"]!.nodes).filter((n) => n.type === "qr");
+    const qrs = (p: typeof moved.project) => Object.values(p.scenes["a4"]!.nodes).filter((n) => n.type === "qr");
     expect(qrs(moved.project).map((n) => n.type === "qr" && n.url)).toEqual(["https://kala.example/offers"]);
     const gone = await editor.apply({ type: "set-block-url", block: cta, url: null });
     expect(qrs(gone.project)).toEqual([]);

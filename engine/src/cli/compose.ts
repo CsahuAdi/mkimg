@@ -11,7 +11,7 @@ import { getStyle } from "../styles";
 
 /**
  * The owner's text in, designed menus out: brief, one planned and fitted scene per format, PNG and PDF.
- * Usage: compose <input.txt> [--format a4-menu,...] [--style street-bold] [--rules] [--replay responses.json]
+ * Usage: compose <input.txt> [--format a4,...] [--style street-bold] [--rules] [--replay responses.json]
  *   --rules      plan layouts with the rule-based planner only (the brief still needs the model)
  *   --no-review  skip the quality loop (vision critique and fixer)
  *   --replay  use model outputs saved by an earlier run instead of calling the API
@@ -23,7 +23,7 @@ const flag = (name: string) => {
 };
 const file = args.find((a, i) => !a.startsWith("--") && !args[i - 1]?.match(/^--(format|style|replay)$/));
 if (!file) {
-  console.error("Usage: compose <input.txt> [--format a4-menu,...] [--style id] [--rules] [--replay responses.json]");
+  console.error("Usage: compose <input.txt> [--format a4,...] [--style id] [--rules] [--replay responses.json]");
   process.exit(2);
 }
 const formats = flag("format")?.split(",") as FormatId[] | undefined;

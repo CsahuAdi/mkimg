@@ -18,7 +18,7 @@ let start: Project;
 beforeAll(async () => {
   browser = await launchBrowser();
   const menu = await loadMenu(join(import.meta.dirname, "..", "fixtures", "spice-route", "menu.json"));
-  const brief: Brief = { menu, formats: ["a4-menu", "instagram-post"], style: "editorial-warm", styleFromOwner: true, tone: [], questions: [], assumptions: [] };
+  const brief: Brief = { menu, formats: ["a4", "instagram-post"], style: "editorial-warm", styleFromOwner: true, tone: [], questions: [], assumptions: [] };
   const scenes: Record<string, Scene> = {};
   for (const format of brief.formats) {
     const planned = await planScene({ browser, brief, format });
@@ -41,11 +41,11 @@ describe("content edits", () => {
   it("changes a price once and every format shows it", async () => {
     const e = editor();
     const { project, refit, ms } = await e.apply({ type: "set-price", item: "butter-chicken", variant: 0, amount: 455 });
-    expect(refit).toEqual(["a4-menu", "instagram-post"]);
+    expect(refit).toEqual(["a4", "instagram-post"]);
     expect(project.menu.items["butter-chicken"]!.prices[0]!.amount).toBe(455);
     expect(project.menu.history.at(-1)).toMatchObject({ author: "user" });
     // The A4 menu shows every dish; the post is a promo and shows the sections its plan picked.
-    expect(html(project, "a4-menu")).toContain("455");
+    expect(html(project, "a4")).toContain("455");
     const binds = (format: string) => Object.values(project.scenes[format]!.nodes).map((n) => ("bind" in n ? n.bind : ""));
     for (const format of project.formats) {
       if (binds(format).some((b) => b?.endsWith(":/sections/mains"))) expect(html(project, format)).toContain("455");
@@ -58,9 +58,9 @@ describe("content edits", () => {
     const e = editor();
     await e.apply({ type: "add-dish", section: "mains", name: "Kulfi falooda" });
     expect(e.project.menu.items["kulfi-falooda"]!.prices).toEqual([]);
-    expect(e.project.issues["a4-menu"]!.some((i) => i.kind === "missing-price" && i.itemId === "kulfi-falooda")).toBe(true);
+    expect(e.project.issues["a4"]!.some((i) => i.kind === "missing-price" && i.itemId === "kulfi-falooda")).toBe(true);
     await e.apply({ type: "set-price", item: "kulfi-falooda", variant: 0, amount: 480 });
-    expect(e.project.issues["a4-menu"]!.some((i) => i.kind === "missing-price")).toBe(false);
+    expect(e.project.issues["a4"]!.some((i) => i.kind === "missing-price")).toBe(false);
     await e.apply({ type: "remove-dish", item: "kulfi-falooda" });
     expect(e.project.menu.items["kulfi-falooda"]).toBeUndefined();
     expect(e.project.menu.sections.mains!.order).not.toContain("kulfi-falooda");
@@ -75,9 +75,9 @@ describe("content edits", () => {
 describe("layout edits", () => {
   it("makes a moved element Manual and the owner's, keeps it through a style change, and resets it", async () => {
     const e = editor();
-    const id = topLevelId(e.project.scenes["a4-menu"]!);
-    await e.apply({ type: "move-node", format: "a4-menu", node: id, rect: { x: 14, y: 40, w: 120, h: 86 }, snapped: ["margin"] });
-    let node = e.project.scenes["a4-menu"]!.nodes[id]!;
+    const id = topLevelId(e.project.scenes["a4"]!);
+    await e.apply({ type: "move-node", format: "a4", node: id, rect: { x: 14, y: 40, w: 120, h: 86 }, snapped: ["margin"] });
+    let node = e.project.scenes["a4"]!.nodes[id]!;
     expect(node).toMatchObject({ placement: "manual", frame: { x: 14, y: 40, w: 120, h: 86 }, snapped: ["margin"] });
     expect(node.userSet).toEqual(expect.arrayContaining(["position", "size"]));
     expect(node.slot).toBeDefined();
@@ -85,12 +85,12 @@ describe("layout edits", () => {
     expect(e.project.scenes["instagram-post"]).toEqual(start.scenes["instagram-post"]);
 
     await e.apply({ type: "set-style", style: "street-bold" });
-    node = e.project.scenes["a4-menu"]!.nodes[id]!;
+    node = e.project.scenes["a4"]!.nodes[id]!;
     expect(e.project.style).toBe("street-bold");
     expect(node).toMatchObject({ placement: "manual", frame: { x: 14, y: 40, w: 120, h: 86 } });
 
-    await e.apply({ type: "reset-node", format: "a4-menu", node: id });
-    node = e.project.scenes["a4-menu"]!.nodes[id]!;
+    await e.apply({ type: "reset-node", format: "a4", node: id });
+    node = e.project.scenes["a4"]!.nodes[id]!;
     expect(node.placement).toBe("auto");
     expect(node.frame).toBeUndefined();
     expect(node.userSet).not.toContain("position");
@@ -98,16 +98,16 @@ describe("layout edits", () => {
 
   it("flags a photo dragged over the dishes, without moving it back", async () => {
     const e = editor();
-    await e.apply({ type: "move-node", format: "a4-menu", node: "hero", rect: { x: 14, y: 110, w: 182, h: 120 }, snapped: [] });
-    expect(e.project.scenes["a4-menu"]!.nodes.hero).toMatchObject({ placement: "manual", frame: { y: 110 } });
-    expect(e.project.issues["a4-menu"]!.some((i) => i.kind === "overlap" && i.nodeId === "hero")).toBe(true);
+    await e.apply({ type: "move-node", format: "a4", node: "hero", rect: { x: 14, y: 110, w: 182, h: 120 }, snapped: [] });
+    expect(e.project.scenes["a4"]!.nodes.hero).toMatchObject({ placement: "manual", frame: { y: 110 } });
+    expect(e.project.issues["a4"]!.some((i) => i.kind === "overlap" && i.nodeId === "hero")).toBe(true);
   }, 60_000);
 
   it("refuses to move an element a group lays out", async () => {
     const e = editor();
-    const scene = e.project.scenes["a4-menu"]!;
+    const scene = e.project.scenes["a4"]!;
     const child = Object.values(scene.nodes).flatMap((n) => (n.type === "group" ? n.children : []))[0]!;
-    await expect(e.apply({ type: "move-node", format: "a4-menu", node: child, rect: { x: 0, y: 0, w: 10, h: 10 }, snapped: [] })).rejects.toThrow(/move that instead/);
+    await expect(e.apply({ type: "move-node", format: "a4", node: child, rect: { x: 0, y: 0, w: 10, h: 10 }, snapped: [] })).rejects.toThrow(/move that instead/);
   });
 });
 
@@ -130,9 +130,9 @@ describe("undo and redo", () => {
   it("dismisses an issue without changing the design", async () => {
     const e = editor();
     await e.apply({ type: "add-dish", section: "mains", name: "Kulfi falooda" });
-    const issue = openIssues(e.project)["a4-menu"]!.find((i) => i.kind === "missing-price")!;
+    const issue = openIssues(e.project)["a4"]!.find((i) => i.kind === "missing-price")!;
     await e.apply({ type: "dismiss-issue", key: issue.key });
-    expect(openIssues(e.project)["a4-menu"]!.some((i) => i.key === issue.key)).toBe(false);
+    expect(openIssues(e.project)["a4"]!.some((i) => i.key === issue.key)).toBe(false);
   }, 60_000);
 });
 
@@ -140,7 +140,7 @@ describe("export", () => {
   it("exports every format: PDF and PNG for print, PNG for screens", async () => {
     const out = join(import.meta.dirname, "..", "out", "test", "project-export");
     const files = await exportProject(browser, start, out);
-    expect(files.map((f) => f.format)).toEqual(["a4-menu", "instagram-post"]);
+    expect(files.map((f) => f.format)).toEqual(["a4", "instagram-post"]);
     expect(files[0]!.files.map((f) => f.split(".").pop())).toEqual(["pdf", "png"]);
     expect(files[1]!.files.map((f) => f.split(".").pop())).toEqual(["png"]);
   }, 120_000);

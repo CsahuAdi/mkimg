@@ -39,7 +39,7 @@ await withBrowser(async (browser) => {
           if (report.fill !== undefined) fill = ` fill ${(report.fill * 100).toFixed(0)}%`;
         }
         const tag = result.scene ? (issues.length ? `ISSUES ${issues.map((i) => i.kind).join(",")}` : "clean") : "NO SCENE";
-        console.log(`${tag.padEnd(10)} ${menuId}/${format}.${style}: ${result.plan?.composition ?? "-"} after ${result.attempts.length} plan(s)${fill}`);
+        console.log(`${tag.padEnd(10)} ${menuId}/${format}.${style}: ${result.plan?.composition ?? "-"}${result.scene && result.scene.pages > 1 ? ` on ${result.scene.pages} pages` : ""} after ${result.attempts.length} plan(s)${fill}`);
       }
     }
   }
