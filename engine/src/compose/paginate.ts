@@ -1,5 +1,7 @@
 import type { Block, MenuDocument } from "../schema";
-import { posterNeed, posterParts, type BuildContext, type LayoutPlan, type PosterOptions } from "./compositions";
+import { balanceColumns } from "./auto";
+import { continuedList, posterNeed, posterParts, type BuildContext, type Composition, type LayoutPlan, type PosterOptions } from "./compositions";
+import { summarizeSections } from "./content";
 
 /** What one page of a sequence holds. */
 export interface PageContent {
@@ -156,4 +158,164 @@ export function pagesNeeded(ctx: BuildContext, opts: PosterOptions, max: number)
     if (pages.length <= n && pages.every((p) => posterNeed({ ...ctx, menu: pageDoc(ctx.menu, p), plan: pagePlan(ctx.plan, p), continued: !p.cover }, opts).need <= rows)) return n;
   }
   return max;
+}
+
+/** What one page of a list (a menu, a price list) that runs across pages holds. */
+export interface ListPage {
+  /** The first page, laid out by the plan's composition; later pages carry the title small. */
+  cover: boolean;
+  /** The last page holds the notes and QR code. */
+  last: boolean;
+  sections: string[];
+  /** Sections split across pages: which of their available dishes this page shows. */
+  slices: Record<string, [number, number]>;
+}
+
+const available = (menu: MenuDocument, sectionId: string) => (menu.sections[sectionId]?.order ?? []).filter((id) => menu.items[id]?.available);
+
+/** The document one list page is built from: its sections, split ones cut to its dishes. */
+export function listPageDoc(menu: MenuDocument, page: ListPage): MenuDocument {
+  const sections = { ...menu.sections };
+  for (const [id, [a, b]] of Object.entries(page.slices)) sections[id] = { ...sections[id]!, order: available(menu, id).slice(a, b) };
+  return { ...menu, sectionOrder: page.sections, sections, notes: page.last ? menu.notes : [] };
+}
+
+/** The plan one list page is built with: its sections balanced over the plan's columns. */
+export function listPagePlan(menu: MenuDocument, plan: LayoutPlan, page: ListPage, columns: number): LayoutPlan {
+  const doc = listPageDoc(menu, page);
+  const summaries = summarizeSections(doc).filter((s) => s.dishes > 0);
+  return { ...plan, pages: 1, columns: balanceColumns(summaries, Math.max(1, Math.min(columns, summaries.length))), qr: plan.qr && page.last, hero: page.cover ? plan.hero : "none" };
+}
+
+/** Columns a list page sets its sections in. */
+export function listColumns(ctx: BuildContext, comp: Composition): number {
+  return Math.max(1, Math.min(ctx.plan.columns.length || 1, comp.maxColumns, ctx.format.maxColumns));
+}
+
+/**
+ * Spreads a whole list over at most `target` pages: every section with dishes, in order, the first
+ * page laid out by the plan's composition and the rest as continued pages. A section longer than a
+ * page's column breaks between dishes, two or more each side. Heights are estimated from the style's
+ * list metrics at the format's base size; the fitter settles the rest.
+ */
+export function paginateList(ctx: BuildContext, comp: Composition, target: number): ListPage[] {
+  const layout = listLayout(ctx, comp);
+  let lo = 0.05;
+  let hi = 4;
+  if (layout(hi).length > target) return layout(hi);
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (layout(mid).length <= target) hi = mid;
+    else lo = mid;
+  }
+  return layout(hi);
+}
+
+/** Pages a whole list needs at its base sizes, at most `max`. */
+export function listPagesNeeded(ctx: BuildContext, comp: Composition, max: number): number {
+  return Math.min(max, listLayout(ctx, comp)(1).length);
+}
+
+/** Lays a list out with each page holding `f` times what it holds at the base size. */
+function listLayout(ctx: BuildContext, comp: Composition): (f: number) => ListPage[] {
+  const { menu, format, style } = ctx;
+  const g = format.canvas.grid;
+  const unitsPerPt = format.canvas.unit === "mm" ? 25.4 / 72 : 96 / 72;
+  const k = format.baseScale;
+  const L = style.list;
+  const kc = listColumns(ctx, comp);
+  const colWpt = (format.canvas.w - 2 * g.margin - (kc - 1) * g.gutter) / kc / unitsPerPt;
+  const lines = (chars: number, sizePt: number) => Math.max(1, Math.ceil((chars * sizePt * k * 0.5) / colWpt));
+  const itemH = (itemId: string) => {
+    const item = menu.items[itemId]!;
+    const prices = item.prices.map((p) => `${p.label ?? ""} ${p.amount}`).join(" / ");
+    let h = lines(item.name.length + 3 + prices.length, L.itemName.sizePt) * L.itemName.sizePt * L.itemName.lineHeight + L.itemGapPt;
+    if (item.desc) h += lines(item.desc.length, L.itemDesc.sizePt) * L.itemDesc.sizePt * L.itemDesc.lineHeight;
+    if (item.addons.length) h += L.itemDesc.sizePt * L.itemDesc.lineHeight;
+    // Ruled lists pad each dish above and below its rule; small print sizes set a little taller
+    // than their nominal line (diet marks, price figures), measured at about 10%.
+    if (ctx.plan.listVariant === "ruled") h += 8;
+    return h * k * unitsPerPt * (format.canvas.unit === "mm" ? 1.12 : 1);
+  };
+  const headH = (id: string) => (menu.sections[id]!.untitled ? 0 : (L.sectionTitle.sizePt * L.sectionTitle.lineHeight + L.titleGapPt) * k * unitsPerPt);
+  const pieceH = (id: string, a: number, b: number) => headH(id) + available(menu, id).slice(a, b).reduce((h, itemId) => h + itemH(itemId), 0) + format.sectionGap;
+
+  // The height a page gives each column: built once each way, as a cover or continued page, last or not.
+  const rowH = (format.canvas.h - 2 * g.margin - (g.rows - 1) * g.gutter) / g.rows;
+  const sections = menu.sectionOrder.filter((id) => available(menu, id).length > 0);
+  const rooms = new Map<string, number>();
+  const room = (cover: boolean, last: boolean) => {
+    const key = `${cover}${last}`;
+    if (!rooms.has(key)) {
+      const page: ListPage = { cover, last, sections: sections.slice(0, 1), slices: {} };
+      const pctx = { ...ctx, menu: listPageDoc(menu, page), plan: listPagePlan(menu, ctx.plan, page, 1), continued: !cover };
+      const nodes = cover ? comp.build(pctx) : continuedList(pctx, comp.id === "stacked" ? "center" : "start");
+      const col = nodes.col1 as { slot?: { row: [number, number] } } | undefined;
+      const n = col?.slot ? col.slot.row[1] - col.slot.row[0] + 1 : 1;
+      rooms.set(key, n * rowH + (n - 1) * g.gutter);
+    }
+    return rooms.get(key)!;
+  };
+
+  /** Pages from index `footFrom` on keep room for the notes and QR code at their foot. */
+  const run = (f: number, footFrom: number): { pages: ListPage[]; used: number[] } => {
+    const pages: ListPage[] = [{ cover: true, last: false, sections: [], slices: {} }];
+    const usedBy: number[] = [0];
+    let used = 0;
+    // Columns are filled with whole pieces, so a page holds a little under its total height.
+    const capacity = (p: ListPage) => f * room(p.cover, pages.length - 1 >= footFrom) * kc * 0.9;
+    const column = (p: ListPage) => f * room(p.cover, pages.length - 1 >= footFrom);
+    const add = (id: string, a: number, b: number, n: number) => {
+      const page = pages.at(-1)!;
+      page.sections.push(id);
+      if (a > 0 || b < n) page.slices[id] = [a, b];
+      used += pieceH(id, a, b);
+      usedBy[pages.length - 1] = used;
+    };
+    for (const id of sections) {
+      const n = available(menu, id).length;
+      let from = 0;
+      while (from < n) {
+        const page = pages.at(-1)!;
+        const left = capacity(page) - used;
+        const whole = pieceH(id, from, n);
+        if (whole <= Math.min(left, column(page))) {
+          add(id, from, n, n);
+          break;
+        }
+        // The most dishes that fit here, two or more, leaving two or more for the next page.
+        let take = 0;
+        for (let t = n - from - 2; t >= 2; t--) {
+          if (pieceH(id, from, from + t) <= Math.min(left, column(page))) {
+            take = t;
+            break;
+          }
+        }
+        if (take) {
+          add(id, from, from + take, n);
+          from += take;
+        } else if (page.sections.length === 0) {
+          // Nothing fits on an empty page at this budget: it goes here whole, and overflows.
+          add(id, from, n, n);
+          break;
+        }
+        pages.push({ cover: false, last: false, sections: [], slices: {} });
+        usedBy.push(0);
+        used = 0;
+      }
+    }
+    const kept = pages.map((p, i) => ({ p, u: usedBy[i] ?? 0 })).filter(({ p }) => p.sections.length > 0 || p.cover);
+    kept.at(-1)!.p.last = true;
+    return { pages: kept.map(({ p }) => p), used: kept.map(({ u }) => u) };
+  };
+  const layout = (f: number): ListPage[] => {
+    const first = run(f, Infinity);
+    const last = first.pages.at(-1)!;
+    // The last page also holds the notes and QR code: if that leaves too little room, lay the
+    // last page out again with the room it really has, which may move dishes onto a page of their own.
+    if (first.used.at(-1)! <= f * room(last.cover, true) * kc * 0.9) return first.pages;
+    return run(f, first.pages.length - 1).pages;
+  };
+
+  return layout;
 }

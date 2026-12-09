@@ -1,0 +1,1001 @@
+{
+  "version": 1,
+  "id": "annapurna",
+  "title": "Hotel Annapurna",
+  "subtitle": "Pure taste since 1987",
+  "currency": "INR",
+  "sectionOrder": [
+    "soups",
+    "starters",
+    "nv-starters",
+    "veg-mains",
+    "nv-mains",
+    "biryani",
+    "breads",
+    "south",
+    "chinese",
+    "desserts",
+    "drinks"
+  ],
+  "sections": {
+    "soups": {
+      "name": "Soups",
+      "order": [
+        "tomato-shorba",
+        "sweet-corn-veg-soup",
+        "hot-and-sour-veg",
+        "lemon-coriander-soup",
+        "mutton-paya-shorba",
+        "chicken-manchow"
+      ]
+    },
+    "starters": {
+      "name": "Veg starters",
+      "order": [
+        "paneer-tikka",
+        "hara-bhara-kebab",
+        "crispy-corn",
+        "mushroom-tikka",
+        "veg-spring-roll",
+        "gobi-65",
+        "chilli-paneer",
+        "dahi-ke-kebab",
+        "tandoori-aloo"
+      ]
+    },
+    "nv-starters": {
+      "name": "Non-veg starters",
+      "order": [
+        "chicken-tikka",
+        "murgh-malai-tikka",
+        "tandoori-chicken",
+        "chicken-65",
+        "fish-amritsari",
+        "mutton-seekh-kebab",
+        "prawns-koliwada",
+        "chilli-chicken"
+      ]
+    },
+    "veg-mains": {
+      "name": "Veg mains",
+      "order": [
+        "paneer-butter-masala",
+        "kadai-paneer",
+        "palak-paneer",
+        "malai-kofta",
+        "dal-makhani",
+        "dal-tadka",
+        "chana-masala",
+        "veg-kolhapuri",
+        "baingan-bharta",
+        "mix-veg",
+        "aloo-gobi",
+        "methi-malai-mutter"
+      ]
+    },
+    "nv-mains": {
+      "name": "Non-veg mains",
+      "order": [
+        "butter-chicken",
+        "chicken-tikka-masala",
+        "kadai-chicken",
+        "mutton-rogan-josh",
+        "mutton-kolhapuri",
+        "fish-curry",
+        "prawn-masala",
+        "egg-curry",
+        "chicken-chettinad"
+      ]
+    },
+    "biryani": {
+      "name": "Biryani and rice",
+      "order": [
+        "veg-biryani",
+        "paneer-biryani",
+        "chicken-dum-biryani",
+        "mutton-biryani",
+        "egg-biryani",
+        "jeera-rice",
+        "steamed-rice",
+        "curd-rice"
+      ]
+    },
+    "breads": {
+      "name": "Breads",
+      "order": [
+        "tandoori-roti",
+        "butter-roti",
+        "plain-naan",
+        "butter-naan",
+        "garlic-naan",
+        "cheese-naan",
+        "lachha-paratha",
+        "missi-roti",
+        "kulcha"
+      ]
+    },
+    "south": {
+      "name": "South Indian",
+      "order": [
+        "masala-dosa",
+        "mysore-masala-dosa",
+        "rava-dosa",
+        "idli-sambar",
+        "medu-vada",
+        "uttapam",
+        "paper-dosa"
+      ]
+    },
+    "chinese": {
+      "name": "Indo-Chinese",
+      "order": [
+        "veg-hakka-noodles",
+        "chicken-hakka-noodles",
+        "veg-fried-rice",
+        "schezwan-fried-rice",
+        "veg-manchurian",
+        "chicken-manchurian"
+      ]
+    },
+    "desserts": {
+      "name": "Desserts",
+      "order": [
+        "gulab-jamun",
+        "rasmalai",
+        "gajar-ka-halwa",
+        "kulfi-falooda",
+        "brownie-with-ice-cream",
+        "moong-dal-halwa"
+      ]
+    },
+    "drinks": {
+      "name": "Drinks",
+      "order": [
+        "masala-chaas",
+        "sweet-lassi",
+        "mango-lassi",
+        "fresh-lime-soda",
+        "cold-coffee",
+        "masala-chai",
+        "filter-coffee",
+        "mineral-water"
+      ]
+    }
+  },
+  "items": {
+    "tomato-shorba": {
+      "name": "Tomato shorba",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 140
+        }
+      ]
+    },
+    "sweet-corn-veg-soup": {
+      "name": "Sweet corn veg soup",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 150
+        }
+      ]
+    },
+    "hot-and-sour-veg": {
+      "name": "Hot and sour veg",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 150
+        }
+      ]
+    },
+    "lemon-coriander-soup": {
+      "name": "Lemon coriander soup",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 150
+        }
+      ]
+    },
+    "mutton-paya-shorba": {
+      "name": "Mutton paya shorba",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 220
+        }
+      ]
+    },
+    "chicken-manchow": {
+      "name": "Chicken manchow",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 180
+        }
+      ]
+    },
+    "paneer-tikka": {
+      "name": "Paneer tikka",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 280
+        }
+      ]
+    },
+    "hara-bhara-kebab": {
+      "name": "Hara bhara kebab",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 240
+        }
+      ]
+    },
+    "crispy-corn": {
+      "name": "Crispy corn",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 220
+        }
+      ]
+    },
+    "mushroom-tikka": {
+      "name": "Mushroom tikka",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 260
+        }
+      ]
+    },
+    "veg-spring-roll": {
+      "name": "Veg spring roll",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 210
+        }
+      ]
+    },
+    "gobi-65": {
+      "name": "Gobi 65",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 210
+        }
+      ]
+    },
+    "chilli-paneer": {
+      "name": "Chilli paneer",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 270
+        }
+      ]
+    },
+    "dahi-ke-kebab": {
+      "name": "Dahi ke kebab",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 260
+        }
+      ]
+    },
+    "tandoori-aloo": {
+      "name": "Tandoori aloo",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 230
+        }
+      ]
+    },
+    "chicken-tikka": {
+      "name": "Chicken tikka",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 320
+        }
+      ]
+    },
+    "murgh-malai-tikka": {
+      "name": "Murgh malai tikka",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 340
+        }
+      ]
+    },
+    "tandoori-chicken": {
+      "name": "Tandoori chicken",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 300
+        },
+        {
+          "label": "Full",
+          "amount": 560
+        }
+      ]
+    },
+    "chicken-65": {
+      "name": "Chicken 65",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 310
+        }
+      ]
+    },
+    "fish-amritsari": {
+      "name": "Fish amritsari",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 380
+        }
+      ]
+    },
+    "mutton-seekh-kebab": {
+      "name": "Mutton seekh kebab",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 420
+        }
+      ]
+    },
+    "prawns-koliwada": {
+      "name": "Prawns koliwada",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 460
+        }
+      ]
+    },
+    "chilli-chicken": {
+      "name": "Chilli chicken",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 320
+        }
+      ]
+    },
+    "paneer-butter-masala": {
+      "name": "Paneer butter masala",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 310
+        }
+      ]
+    },
+    "kadai-paneer": {
+      "name": "Kadai paneer",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 300
+        }
+      ]
+    },
+    "palak-paneer": {
+      "name": "Palak paneer",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 290
+        }
+      ]
+    },
+    "malai-kofta": {
+      "name": "Malai kofta",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 300
+        }
+      ]
+    },
+    "dal-makhani": {
+      "name": "Dal makhani",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 260
+        }
+      ],
+      "desc": "Black lentils slow-cooked overnight with butter and cream"
+    },
+    "dal-tadka": {
+      "name": "Dal tadka",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 220
+        }
+      ]
+    },
+    "chana-masala": {
+      "name": "Chana masala",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 240
+        }
+      ]
+    },
+    "veg-kolhapuri": {
+      "name": "Veg kolhapuri",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 260
+        }
+      ]
+    },
+    "baingan-bharta": {
+      "name": "Baingan bharta",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 240
+        }
+      ]
+    },
+    "mix-veg": {
+      "name": "Mix veg",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 240
+        }
+      ]
+    },
+    "aloo-gobi": {
+      "name": "Aloo gobi",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 220
+        }
+      ]
+    },
+    "methi-malai-mutter": {
+      "name": "Methi malai mutter",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 280
+        }
+      ]
+    },
+    "butter-chicken": {
+      "name": "Butter chicken",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 280
+        },
+        {
+          "label": "Full",
+          "amount": 480
+        }
+      ],
+      "desc": "Tandoor chicken in a tomato and butter gravy"
+    },
+    "chicken-tikka-masala": {
+      "name": "Chicken tikka masala",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 290
+        },
+        {
+          "label": "Full",
+          "amount": 490
+        }
+      ]
+    },
+    "kadai-chicken": {
+      "name": "Kadai chicken",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 270
+        },
+        {
+          "label": "Full",
+          "amount": 460
+        }
+      ]
+    },
+    "mutton-rogan-josh": {
+      "name": "Mutton rogan josh",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 520
+        }
+      ]
+    },
+    "mutton-kolhapuri": {
+      "name": "Mutton kolhapuri",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 520
+        }
+      ]
+    },
+    "fish-curry": {
+      "name": "Fish curry",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 440
+        }
+      ]
+    },
+    "prawn-masala": {
+      "name": "Prawn masala",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 480
+        }
+      ]
+    },
+    "egg-curry": {
+      "name": "Egg curry",
+      "diet": "egg",
+      "prices": [
+        {
+          "amount": 220
+        }
+      ]
+    },
+    "chicken-chettinad": {
+      "name": "Chicken chettinad",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 290
+        },
+        {
+          "label": "Full",
+          "amount": 490
+        }
+      ]
+    },
+    "veg-biryani": {
+      "name": "Veg biryani",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 260
+        }
+      ]
+    },
+    "paneer-biryani": {
+      "name": "Paneer biryani",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 290
+        }
+      ]
+    },
+    "chicken-dum-biryani": {
+      "name": "Chicken dum biryani",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 240
+        },
+        {
+          "label": "Full",
+          "amount": 380
+        }
+      ],
+      "desc": "Basmati rice and chicken sealed and cooked on dum, with raita"
+    },
+    "mutton-biryani": {
+      "name": "Mutton biryani",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "label": "Half",
+          "amount": 320
+        },
+        {
+          "label": "Full",
+          "amount": 520
+        }
+      ]
+    },
+    "egg-biryani": {
+      "name": "Egg biryani",
+      "diet": "egg",
+      "prices": [
+        {
+          "amount": 230
+        }
+      ]
+    },
+    "jeera-rice": {
+      "name": "Jeera rice",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 160
+        }
+      ]
+    },
+    "steamed-rice": {
+      "name": "Steamed rice",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 120
+        }
+      ]
+    },
+    "curd-rice": {
+      "name": "Curd rice",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 150
+        }
+      ]
+    },
+    "tandoori-roti": {
+      "name": "Tandoori roti",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 30
+        }
+      ]
+    },
+    "butter-roti": {
+      "name": "Butter roti",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 35
+        }
+      ]
+    },
+    "plain-naan": {
+      "name": "Plain naan",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 45
+        }
+      ]
+    },
+    "butter-naan": {
+      "name": "Butter naan",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 55
+        }
+      ]
+    },
+    "garlic-naan": {
+      "name": "Garlic naan",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 70
+        }
+      ]
+    },
+    "cheese-naan": {
+      "name": "Cheese naan",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 110
+        }
+      ]
+    },
+    "lachha-paratha": {
+      "name": "Lachha paratha",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 60
+        }
+      ]
+    },
+    "missi-roti": {
+      "name": "Missi roti",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 50
+        }
+      ]
+    },
+    "kulcha": {
+      "name": "Kulcha",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 60
+        }
+      ]
+    },
+    "masala-dosa": {
+      "name": "Masala dosa",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 140
+        }
+      ]
+    },
+    "mysore-masala-dosa": {
+      "name": "Mysore masala dosa",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 160
+        }
+      ]
+    },
+    "rava-dosa": {
+      "name": "Rava dosa",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 150
+        }
+      ]
+    },
+    "idli-sambar": {
+      "name": "Idli sambar",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 90
+        }
+      ]
+    },
+    "medu-vada": {
+      "name": "Medu vada",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 100
+        }
+      ]
+    },
+    "uttapam": {
+      "name": "Uttapam",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 140
+        }
+      ]
+    },
+    "paper-dosa": {
+      "name": "Paper dosa",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 170
+        }
+      ]
+    },
+    "veg-hakka-noodles": {
+      "name": "Veg hakka noodles",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 200
+        }
+      ]
+    },
+    "chicken-hakka-noodles": {
+      "name": "Chicken hakka noodles",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 240
+        }
+      ]
+    },
+    "veg-fried-rice": {
+      "name": "Veg fried rice",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 200
+        }
+      ]
+    },
+    "schezwan-fried-rice": {
+      "name": "Schezwan fried rice",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 220
+        }
+      ]
+    },
+    "veg-manchurian": {
+      "name": "Veg manchurian",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 220
+        }
+      ]
+    },
+    "chicken-manchurian": {
+      "name": "Chicken manchurian",
+      "diet": "non-veg",
+      "prices": [
+        {
+          "amount": 260
+        }
+      ]
+    },
+    "gulab-jamun": {
+      "name": "Gulab jamun",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 110
+        }
+      ]
+    },
+    "rasmalai": {
+      "name": "Rasmalai",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 140
+        }
+      ]
+    },
+    "gajar-ka-halwa": {
+      "name": "Gajar ka halwa",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 150
+        }
+      ]
+    },
+    "kulfi-falooda": {
+      "name": "Kulfi falooda",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 160
+        }
+      ]
+    },
+    "brownie-with-ice-cream": {
+      "name": "Brownie with ice cream",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 190
+        }
+      ]
+    },
+    "moong-dal-halwa": {
+      "name": "Moong dal halwa",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 160
+        }
+      ]
+    },
+    "masala-chaas": {
+      "name": "Masala chaas",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 70
+        }
+      ]
+    },
+    "sweet-lassi": {
+      "name": "Sweet lassi",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 90
+        }
+      ]
+    },
+    "mango-lassi": {
+      "name": "Mango lassi",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 120
+        }
+      ]
+    },
+    "fresh-lime-soda": {
+      "name": "Fresh lime soda",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 80
+        }
+      ]
+    },
+    "cold-coffee": {
+      "name": "Cold coffee",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 130
+        }
+      ]
+    },
+    "masala-chai": {
+      "name": "Masala chai",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 50
+        }
+      ]
+    },
+    "filter-coffee": {
+      "name": "Filter coffee",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 60
+        }
+      ]
+    },
+    "mineral-water": {
+      "name": "Mineral water",
+      "diet": "veg",
+      "prices": [
+        {
+          "amount": 30
+        }
+      ]
+    }
+  },
+  "notes": [
+    "Prices in ₹, exclusive of GST",
+    "Ask us about allergens"
+  ]
+}

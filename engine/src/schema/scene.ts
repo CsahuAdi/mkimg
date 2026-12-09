@@ -121,6 +121,12 @@ export const TextNode = z.object({
     .optional(),
 });
 
+/** The dishes an item list shows when its section runs across pages: available dishes, first to past last. */
+const ItemRange = z
+  .tuple([z.int().min(0), z.int().min(1)])
+  .refine(([a, b]) => a < b, "A range runs from its first index to past its last")
+  .optional();
+
 export const ItemListNode = z.object({
   ...nodeBase,
   type: z.literal("item-list"),
@@ -128,6 +134,8 @@ export const ItemListNode = z.object({
   variant: z.enum(["dotted-leader", "ruled", "stacked"]).default("dotted-leader"),
   showHeading: z.boolean().default(true),
   columns: z.int().min(1).max(4).default(1),
+  /** A section split across pages shows these of its available dishes; its heading repeats. */
+  range: ItemRange,
 });
 
 export const ShapeNode = z.object({

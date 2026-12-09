@@ -5,7 +5,7 @@ import { FIGURE_GAP_PT } from "../renderer/css";
 import { splitColumns, summarizeSections } from "./content";
 import { kindOf } from "../kinds";
 import { canvasFor, FORMATS, type FormatId, type FormatSpec } from "./formats";
-import { pageDoc, pagePlan, paginatePoster } from "./paginate";
+import { listColumns, listPageDoc, listPagePlan, pageDoc, pagePlan, paginateList, paginatePoster } from "./paginate";
 
 export const COMPOSITION_IDS = ["masthead-columns", "offset-hero", "photo-corner", "text-only", "stacked", "post-hero", "post-split", "poster-type", "poster-photo", "poster-band"] as const;
 export type CompositionId = (typeof COMPOSITION_IDS)[number];
@@ -185,6 +185,21 @@ function columns(ctx: BuildContext, nodes: Record<string, SceneNodeInput>, secti
       slot: slot([cols[0] + a - 1, cols[0] + b - 1], rows),
     };
   });
+}
+
+/**
+ * A page after the first of a list that runs across pages: the title small at the top, a rule, the
+ * sections in columns, and on the last page the notes and QR code.
+ */
+export function continuedList(ctx: BuildContext, align: "start" | "center" = "start"): Record<string, SceneNodeInput> {
+  const nodes: Record<string, SceneNodeInput> = {};
+  const { cols } = ctx.format.canvas.grid;
+  const [first, last] = usableRows(ctx.format);
+  nodes.title = { type: "text", role: "label", bind: "content:/title", align, slot: slot([1, cols], [first, first]), valign: "end" };
+  const row = divider(nodes, [1, cols], first + 1);
+  const end = footer(ctx, nodes, last, align);
+  columns(ctx, nodes, ctx.plan.columns, [1, cols], [row, end]);
+  return nodes;
 }
 
 /** How big a poster's headline may grow, as a multiple of the style's display size at the format's base scale. */
@@ -843,7 +858,7 @@ export function checkPlan(menu: MenuDocument, formatId: FormatId, styleId: strin
   }
   const pages = plan.pages ?? 1;
   if (pages > format.maxPages) errors.push(`${format.name} runs to at most ${format.maxPages} page(s); the plan has ${pages}`);
-  if (pages > 1 && !comp.poster) errors.push(`Only poster compositions run across pages; set pages to 1`);
+  if (pages > 1 && comp.id === "offset-hero") errors.push(`"offset-hero" does not run across pages; use masthead-columns or text-only`);
   if (!comp.styles.includes(styleId)) errors.push(`Composition "${comp.id}" does not belong to the ${styleId} style`);
   const figures = posterParts(menu).figures;
   if (comp.id === "poster-photo" && figures.some((f) => f.type !== "stats" || f.ids.length > 2)) {
@@ -909,6 +924,25 @@ export function buildScene(args: {
         if (node.type === "group") placed.children = node.children.map(rename);
         const bound = "bind" in node ? /^content:\/blocks\/([^/]+)$/.exec(node.bind) : null;
         if (bound && page.slices[bound[1]!]) placed.range = page.slices[bound[1]!];
+        nodes[rename(id)] = placed as SceneNodeInput;
+      }
+    });
+  } else if ((args.plan.pages ?? 1) > 1) {
+    // A list across pages shows the whole list: the first page in the plan's composition, the rest
+    // continued, a section split between pages showing its range of dishes under a repeated heading.
+    const contents = paginateList(ctx, comp, Math.min(args.plan.pages!, format.maxPages));
+    const k = listColumns(ctx, comp);
+    pages = contents.length;
+    nodes = {};
+    contents.forEach((page, p) => {
+      const pctx: BuildContext = { ...ctx, menu: listPageDoc(args.menu, page), plan: listPagePlan(args.menu, args.plan, page, k), continued: !page.cover };
+      const built = page.cover ? comp.build(pctx) : continuedList(pctx, comp.id === "stacked" ? "center" : "start");
+      const rename = (id: string) => (p === 0 ? id : `p${p + 1}-${id}`);
+      for (const [id, node] of Object.entries(built)) {
+        const placed: Record<string, unknown> = { ...node, page: p };
+        if (node.type === "group") placed.children = node.children.map(rename);
+        const section = node.type === "item-list" ? /^content:\/sections\/([^/]+)$/.exec(node.bind)?.[1] : undefined;
+        if (section && page.slices[section]) placed.range = page.slices[section];
         nodes[rename(id)] = placed as SceneNodeInput;
       }
     });

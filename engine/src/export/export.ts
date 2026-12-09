@@ -246,6 +246,32 @@ export function coverageIssues(menu: RenderInput["menu"], scene: RenderInput["sc
     if (missing.length) issues.push({ kind: "dropped-content", nodeId: placed[0]!.nodeId, detail: `${what === "step" ? "Steps" : "Rows"} ${missing.join(", ")} of "${blockLabel(block)}" are on no page` });
     if (twice.length) issues.push({ kind: "repeated-content", nodeId: placed[0]!.nodeId, detail: `${what === "step" ? "Steps" : "Rows"} ${twice.join(", ")} of "${blockLabel(block)}" print more than once` });
   }
+  // Dishes: a page sequence shows the whole menu, each available dish once. A single page may show a
+  // selection of sections (a promo), but never a dish twice.
+  const lists = new Map<string, { nodeId: string; range?: [number, number] }[]>();
+  for (const [nodeId, node] of Object.entries(scene.nodes)) {
+    if (node.type !== "item-list") continue;
+    const id = node.bind.replace(/^(content|menu):\/sections\//, "");
+    lists.set(id, [...(lists.get(id) ?? []), { nodeId, ...(node.range ? { range: node.range } : {}) }]);
+  }
+  for (const id of menu.sectionOrder) {
+    const section = menu.sections[id];
+    if (!section) continue;
+    const n = section.order.filter((itemId) => menu.items[itemId]?.available).length;
+    const placed = lists.get(id) ?? [];
+    if (n === 0 || (placed.length === 0 && scene.pages === 1)) continue;
+    const name = section.untitled ? "the dishes with no heading" : `"${section.name}"`;
+    if (placed.length === 0) {
+      issues.push({ kind: "dropped-content", detail: `${name[0]!.toUpperCase()}${name.slice(1)} is on no page` });
+      continue;
+    }
+    const count = Array.from({ length: n }, () => 0);
+    for (const q of placed) for (let i = q.range?.[0] ?? 0; i < Math.min(n, q.range?.[1] ?? n); i++) count[i]! += 1;
+    const missing = count.filter((c) => c === 0).length;
+    const twice = count.filter((c) => c > 1).length;
+    if (missing) issues.push({ kind: "dropped-content", nodeId: placed[0]!.nodeId, detail: `${missing} dish(es) in ${name} are on no page` });
+    if (twice) issues.push({ kind: "repeated-content", nodeId: placed[0]!.nodeId, detail: `${twice} dish(es) in ${name} print more than once` });
+  }
   return issues;
 }
 

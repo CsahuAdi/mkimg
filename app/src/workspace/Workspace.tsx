@@ -28,7 +28,6 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
   const scene = optimistic ?? project.scenes[format]!
   const pages = scene.pages ?? 1
   const pageIndex = Math.min(pageAt, pages - 1)
-  const poster = props.meta.kinds.find((k) => k.id === (project.menu.kind ?? 'menu'))?.layout === 'poster'
   const maxPages = props.meta.formats.find((f) => f.id === format)?.maxPages ?? 1
 
   useLayoutEffect(() => {
@@ -208,7 +207,7 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
             <button className="btn btn-small btn-icon" onClick={() => setZoom(Math.min(4, scale * 1.25))} title="Zoom in">
               +
             </button>
-            {(pages > 1 || (poster && maxPages > 1)) && (
+            {maxPages > 1 && (
               <span className="page-bar" role="group" aria-label="Pages">
                 {Array.from({ length: pages }, (_, i) => (
                   <button
@@ -224,7 +223,7 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
                     {i + 1}
                   </button>
                 ))}
-                {poster && (
+                {(
                   <>
                     <button className="btn btn-small btn-icon" title="One page fewer" disabled={pages <= 1 || pending > 0} onClick={() => act({ type: 'set-pages', format, pages: pages - 1 })}>
                       −

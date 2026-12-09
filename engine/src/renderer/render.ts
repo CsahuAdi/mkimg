@@ -250,10 +250,12 @@ function renderItemList(ctx: Ctx, node: NodeOf<"item-list">): string {
   if (!section) {
     return `<p class="ms-text ms-role-caption" data-issue="empty-binding">Missing section: ${escapeHtml(sectionId)}</p>`;
   }
-  const items = section.order
+  const all = section.order
     .map((itemId) => [itemId, ctx.menu.items[itemId]] as const)
     .filter((entry): entry is readonly [string, Item] => Boolean(entry[1]?.available));
-  const shared = sharedPriceLabels(items.map(([, item]) => item));
+  // Price columns are worked out from the whole section, so a section split across pages lines up the same.
+  const items = node.range ? all.slice(node.range[0], node.range[1]) : all;
+  const shared = sharedPriceLabels(all.map(([, item]) => item));
   const fmt = ctx.style.list.priceFormat;
   // Shared variant labels print once, as column headings, so each line carries amounts only.
   let head = "";
@@ -261,7 +263,7 @@ function renderItemList(ctx: Ctx, node: NodeOf<"item-list">): string {
   if (shared) {
     const widest = Math.max(
       ...shared.map((l) => l.length),
-      ...items.flatMap(([, item]) => item.prices.map((p) => formatAmount(p.amount, ctx.menu.currency, fmt).length)),
+      ...all.flatMap(([, item]) => item.prices.map((p) => formatAmount(p.amount, ctx.menu.currency, fmt).length)),
     );
     listStyle += `${listStyle ? ";" : ""}--ms-pcol:${widest + 0.5}ch`;
     head = `<span class="ms-item-price ms-price-head" aria-hidden="true">${shared.map((l) => `<span class="ms-price-col ms-price-label">${textHtml(l)}</span>`).join("")}</span>`;

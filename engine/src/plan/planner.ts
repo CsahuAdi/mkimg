@@ -3,7 +3,7 @@ import type { Brief, StyleId } from "../brief/schema";
 import { balanceColumns, defaultPlan, promoSections } from "../compose/auto";
 import { buildScene, checkPlan, COMPOSITION_IDS, COMPOSITIONS, compositionsFor, HERO_SIZES, LayoutPlan } from "../compose/compositions";
 import { summarizeSections } from "../compose/content";
-import { pagesNeeded } from "../compose/paginate";
+import { listPagesNeeded, pagesNeeded } from "../compose/paginate";
 import { FORMATS, type FormatId } from "../compose/formats";
 import type { Issue } from "../export/export";
 import { fitScene, type FitResult } from "../fit/fitter";
@@ -21,7 +21,7 @@ const NOT_LAYOUT = new Set<Issue["kind"]>(["missing-price", "missing-glyph", "lo
 export const layoutIssues = (issues: Issue[]) => issues.filter((i) => !NOT_LAYOUT.has(i.kind));
 
 /** Problems that mean the plan put too much in too little space: the planner should choose again. */
-const LAYOUT_PROBLEMS = new Set<Issue["kind"]>(["overflow", "price-wrapped", "qr-too-small", "off-page", "overlap", "outside-margin", "unsafe-area", "dropped-content", "repeated-content"]);
+const LAYOUT_PROBLEMS = new Set<Issue["kind"]>(["overflow", "price-wrapped", "qr-too-small", "off-page", "overlap", "outside-margin", "unsafe-area", "dropped-content", "repeated-content", "small-type"]);
 
 export const PLAN_SYSTEM = `You are the art director for a design tool that makes menus, price lists and posters. For one format, you choose a composition from the style's layout grammar and set its parameters. Code turns your plan into a grid layout, fits the text with the real fonts, and checks it, so you never give positions or sizes.
 
@@ -40,6 +40,7 @@ How to choose
 - listVariant: dotted-leader is the default; ruled suits clean-modern with short lists; stacked puts prices under names and suits narrow single columns with long names.
 - qr: true only when the brief has a menu URL and the format has room (A4, A5, table tent).
 - Content you were not given does not exist: never refer to dishes or sections by anything but their ids.
+- pages: leave it out for one page. A full menu too long for one page at a readable size runs to 2 pages (both sides of the sheet) rather than squeezing into small type. On a list that runs across pages, every section is shown in order and columns gives only how many columns each page has; the first page uses the composition, the rest repeat the title small. offset-hero does not run across pages.
 
 Posters (offers, events, announcements)
 - Use only the poster compositions listed in the request. Their parts (headline, offer, dates, place, call to action, fine print) are placed by code in a fixed order; you choose the composition, the photo size and which sections, if any, to list.
@@ -48,7 +49,7 @@ Posters (offers, events, announcements)
 - qr: true only when the brief has a link and the format is printed (A4, A5, table tent).
 - pages: leave it out for one page. When a poster has more than one page holds at a readable size (several figures, a long table or many steps), set 2 or more, up to the format's maxPages: a carousel for posts, slides for a slide, both sides for A4 and A5. Code splits the content across them in order, with nothing left out; the first page leads with the headline and the last closes with the call to action. Prefer more pages to leaving content out or squeezing it small.
 
-If a previous plan failed, its problems are listed. Fix them: fewer or different sections, more or fewer columns, a smaller photo, another composition, or for a poster more pages.`;
+If a previous plan failed, its problems are listed. Fix them: fewer or different sections, more or fewer columns, a smaller photo, another composition, or more pages.`;
 
 export interface PlanAttempt {
   source: "model" | "rules";
@@ -193,7 +194,7 @@ export function planRequest(brief: Brief, format: FormatId, style: StyleId): str
 
 ${JSON.stringify(
   {
-    format: { id: format, name: spec.name, role: spec.role, maxColumns: spec.maxColumns, ...(kindOf(brief.menu).layout === "poster" ? { maxPages: spec.maxPages } : {}) },
+    format: { id: format, name: spec.name, role: spec.role, maxColumns: spec.maxColumns, maxPages: spec.maxPages },
     style,
     kind: kindOf(brief.menu).name,
     compositions: compositionsFor(format, style, kindOf(brief.menu).layout),
@@ -290,6 +291,21 @@ function* fallbackPlans(brief: Brief, format: FormatId, style: StyleId): Generat
     const textOnly = compositionsFor(format, style).includes("text-only");
     for (let k = base.columns.length + 1; k <= spec.maxColumns; k++) yield { ...base, columns: balanceColumns(all, k), hero: comp.heroes.includes("none") ? "none" : base.hero };
     if (textOnly) for (let k = 2; k <= spec.maxColumns; k++) yield { ...base, composition: "text-only", hero: "none", columns: balanceColumns(all, k) };
+    // Then both sides, or more pages: the whole menu, never a section left out.
+    if (spec.maxPages > 1) {
+      const paged = comp.id === "offset-hero" ? { ...base, composition: "masthead-columns" as const, hero: "small" as const } : base;
+      const ctx = { menu, format: spec, style: getStyle(style), plan: paged, qrUrl: brief.menuUrl };
+      const start = Math.max(2, listPagesNeeded(ctx, COMPOSITIONS[paged.composition], spec.maxPages));
+      // Wide lines (price variants) may need fewer, wider columns on each page.
+      const widest = Math.min(paged.columns.length, spec.maxColumns);
+      for (let n = start; n <= Math.min(spec.maxPages, start + 1); n++) {
+        for (let k = widest; k >= Math.max(1, widest - 1); k--) {
+          const columns = balanceColumns(all, k);
+          yield { ...paged, columns, pages: n };
+          if (textOnly) yield { ...paged, composition: "text-only", hero: "none", columns, pages: n };
+        }
+      }
+    }
   } else {
     let picked = promoSections(all, format);
     while (picked.length > 1) {

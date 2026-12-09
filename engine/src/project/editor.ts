@@ -7,7 +7,6 @@ import { exportScene, type ExportFormat } from "../export/export";
 import { fitScene } from "../fit/fitter";
 import { applySceneOps, editMenu, editScene, EditRejected } from "../patch/apply";
 import { FORMAT_IDS, FORMATS, formatId, type FormatId } from "../compose/formats";
-import { kindOf } from "../kinds";
 import { planScene } from "../plan/planner";
 import { Id, type ContentKind, type MenuDocument, type PatchOp, type Scene } from "../schema";
 import { getStyle } from "../styles";
@@ -111,7 +110,6 @@ export class ProjectEditor {
         const scene = this.sceneOf(action.format);
         const format = action.format as FormatId;
         if (!FORMAT_IDS.includes(format)) throw new EditRejected(`Unknown format "${action.format}"`);
-        if (kindOf(p.menu).layout !== "poster") throw new EditRejected("Only posters run across pages for now");
         if (action.pages > FORMATS[format].maxPages) throw new EditRejected(`${FORMATS[format].name} runs to at most ${FORMATS[format].maxPages} page(s)`);
         const qrUrl = Object.values(scene.nodes).find((n) => n.type === "qr")?.url;
         const { accent } = scene.style.overrides;
@@ -279,32 +277,50 @@ export async function exportProject(browser: Browser, p: Project, outDir: string
 }
 
 /**
- * A figure split across pages keeps each page's share of its rows when the rows change: pages hold
+ * A figure or a section split across pages keeps each page's share of its rows (or dishes) when they change: pages hold
  * what they held, cut to what is left, and the last takes any new rows. A page left with none of
  * them loses that piece. So the pages always show every row once.
  */
 export function rangeOps(scene: Scene, menu: MenuDocument): PatchOp[] {
   const byBlock = new Map<string, { id: string; range: [number, number] }[]>();
   for (const [id, node] of Object.entries(scene.nodes)) {
-    if ((node.type !== "chart" && node.type !== "steps" && node.type !== "table") || !node.range) continue;
+    if ((node.type !== "chart" && node.type !== "steps" && node.type !== "table" && node.type !== "item-list") || !node.range) continue;
     const list = byBlock.get(node.bind) ?? [];
     list.push({ id, range: node.range });
     byBlock.set(node.bind, list);
   }
   const ops: PatchOp[] = [];
+  const removed = new Set<string>();
   for (const [bind, pieces] of byBlock) {
+    const section = /^(?:content|menu):\/sections\/(.+)$/.exec(bind)?.[1];
     const block = menu.blocks[bind.replace(/^(content|menu):\/blocks\//, "")];
-    const n = block?.type === "chart" || block?.type === "table" ? block.rows.length : block?.type === "steps" ? block.items.length : 0;
+    const n = section
+      ? (menu.sections[section]?.order ?? []).filter((id) => menu.items[id]?.available).length
+      : block?.type === "chart" || block?.type === "table"
+        ? block.rows.length
+        : block?.type === "steps"
+          ? block.items.length
+          : 0;
     pieces.sort((a, b) => a.range[0] - b.range[0]);
     let from = 0;
     pieces.forEach((piece, i) => {
       const to = i === pieces.length - 1 ? n : Math.min(n, from + (piece.range[1] - piece.range[0]));
       const path = `/nodes/${piece.id.replace(/~/g, "~0").replace(/\//g, "~1")}`;
-      if (to <= from) ops.push({ op: "remove", path });
+      if (to <= from) {
+        ops.push({ op: "remove", path });
+        removed.add(piece.id);
+      }
       else if (to - from === n) ops.push({ op: "remove", path: `${path}/range` });
       else if (from !== piece.range[0] || to !== piece.range[1]) ops.push({ op: "replace", path: `${path}/range`, value: [from, to] });
       from = Math.max(from, to);
     });
+  }
+  // A removed list leaves its column; a column left empty goes too.
+  for (const [id, g] of Object.entries(scene.nodes)) {
+    if (g.type !== "group" || !g.children.some((c) => removed.has(c))) continue;
+    const children = g.children.filter((c) => !removed.has(c));
+    const path = `/nodes/${id.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+    ops.push(children.length ? { op: "replace", path: `${path}/children`, value: children } : { op: "remove", path });
   }
   return ops;
 }

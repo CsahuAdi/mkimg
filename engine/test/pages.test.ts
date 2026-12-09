@@ -124,6 +124,49 @@ describe("page sequences", () => {
   });
 });
 
+describe("menus across pages", () => {
+  const dishes = (menu: MenuDocument) => menu.sectionOrder.flatMap((id) => menu.sections[id]!.order.filter((i) => menu.items[i]!.available));
+
+  it("runs a long menu over both sides of an A4 sheet, title first, notes last, every dish once", async () => {
+    const menu = await load("annapurna");
+    const plan: LayoutPlan = { ...defaultPlan(menu, "a4", "editorial-warm"), composition: "text-only", hero: "none", pages: 2 };
+    const scene = Scene.parse(buildScene({ menu, format: "a4", style: getStyle("editorial-warm"), plan }));
+    expect(scene.pages).toBe(2);
+    expect(scene.nodes.title!.page).toBe(0);
+    expect(Object.values(scene.nodes).some((n) => n.type === "text" && n.bind === "content:/notes" && n.page === 1)).toBe(true);
+    const html = render(menu, scene);
+    for (const id of dishes(menu)) expect(html.split(`data-item-id="${id}"`).length - 1, id).toBe(1);
+    expect(coverageIssues(menu, scene)).toEqual([]);
+  });
+
+  it("splits a section between dishes on a carousel, repeating its heading, and turns a promo into the whole menu", async () => {
+    const menu = await load("annapurna");
+    const scene = paged(menu, "portrait-post", 8, "street-bold");
+    const split = Object.values(scene.nodes).filter((n) => n.type === "item-list" && n.range);
+    expect(split.length).toBeGreaterThan(0);
+    for (const n of split) if (n.type === "item-list") expect(n.range![1] - n.range![0]).toBeGreaterThanOrEqual(2);
+    expect(coverageIssues(menu, scene)).toEqual([]);
+    // A single post shows a selection; the carousel shows every section.
+    const spice = await load("spice-route");
+    const bound = (sc: Scene) => new Set(Object.values(sc.nodes).flatMap((n) => (n.type === "item-list" ? [n.bind] : [])));
+    expect(bound(paged(spice, "instagram-post", 2, "editorial-warm")).size).toBe(spice.sectionOrder.length);
+  });
+
+  it("deals a split section out again when dishes are added or hidden", async () => {
+    const menu = await load("annapurna");
+    const scene = paged(menu, "portrait-post", 8, "street-bold");
+    const [piece] = Object.values(scene.nodes).filter((n) => n.type === "item-list" && n.range);
+    if (!piece || piece.type !== "item-list") throw new Error("no split section");
+    const sectionId = piece.bind.replace("content:/sections/", "");
+    const section = menu.sections[sectionId]!;
+    const hidden = { ...menu, items: Object.fromEntries(Object.entries(menu.items).map(([id, it]) => [id, section.order.slice(0, -2).includes(id) ? { ...it, available: false } : it])) };
+    const fixed = Scene.parse(applySceneOps(scene, rangeOps(scene, hidden)));
+    expect(coverageIssues(hidden, fixed)).toEqual([]);
+    const added = { ...menu, items: { ...menu.items, extra: { name: "Extra dish", prices: [{ amount: 99 }], available: true, tags: [], addons: [] } }, sections: { ...menu.sections, [sectionId]: { ...section, order: [...section.order, "extra"] } } } as MenuDocument;
+    expect(coverageIssues(added, Scene.parse(applySceneOps(scene, rangeOps(scene, added))))).toEqual([]);
+  });
+});
+
 describe("page sequences in the browser", () => {
   let browser: Browser;
   beforeAll(async () => {
