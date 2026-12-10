@@ -1,5 +1,5 @@
 import type { OpenIssue } from './api'
-import { formatLabel, KINDS, type ContentKind, type MenuDocument, type Project, type Scene } from './engine'
+import { COMPOSITION_NAMES, formatLabel, KINDS, type ContentKind, type MenuDocument, type Project, type Scene } from './engine'
 
 /** What the owner calls an element: "Hero photo", "Mains list", "Column 1". */
 export function nodeName(scene: Scene, menu: MenuDocument, id: string): string {
@@ -41,18 +41,7 @@ export function blockName(block: MenuDocument['blocks'][string]): string {
 }
 
 /** What the owner calls a layout. */
-export const LAYOUT_NAMES: Record<string, string> = {
-  'masthead-columns': 'Title across the top, columns below',
-  'offset-hero': 'Photo beside the first column',
-  'photo-corner': 'Round photo in the corner',
-  'text-only': 'Text only, in columns',
-  stacked: 'One centred column',
-  'post-hero': 'Photo band under the title',
-  'post-split': 'Round photo beside the title',
-  'poster-type': 'Type only, no photo',
-  'poster-band': 'Offer on a colour band',
-  'poster-photo': 'Photo under the headline',
-}
+export const LAYOUT_NAMES: Record<string, string> = COMPOSITION_NAMES
 
 /** What the owner calls a format, for this kind of design: "A4 menu", "A5 flyer". */
 export const formatName = (id: string, kind: ContentKind = 'menu') => formatLabel(kind, id as Parameters<typeof formatLabel>[1])

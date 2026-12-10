@@ -2,7 +2,7 @@ import * as z from "zod";
 import { slug } from "../brief/parser";
 import { EditRejected } from "../patch/apply";
 import { KINDS } from "../kinds";
-import { Block, ContentKind, Id, MenuDocument, PatchOp, Scene } from "../schema";
+import { Block, ContentKind, Diet, Id, MenuDocument, PatchOp, Price, Scene } from "../schema";
 
 /** What the checker found on one format, as the editor shows it: flagged, never silently fixed. */
 export const ProjectIssue = z.object({
@@ -12,6 +12,21 @@ export const ProjectIssue = z.object({
   detail: z.string(),
 });
 export type ProjectIssue = z.infer<typeof ProjectIssue>;
+
+/** A web page a fact came from: its passages are a source like the owner's own words. */
+export const SourcePage = z.object({ title: z.string(), url: z.string(), content: z.string().default("") });
+export type SourcePage = z.infer<typeof SourcePage>;
+
+/**
+ * Where the content came from, so a change asked for later can be checked against it: the owner's
+ * text, the pages found by search, and every change they asked for in their own words.
+ */
+export const ProjectSource = z.object({
+  text: z.string().default(""),
+  pages: z.array(SourcePage).default([]),
+  requests: z.array(z.string()).default([]),
+});
+export type ProjectSource = z.infer<typeof ProjectSource>;
 
 /**
  * One restaurant's work: the menu entered once, and a scene per format that reads from it.
@@ -32,6 +47,7 @@ export const Project = z
     issues: z.record(z.string(), z.array(ProjectIssue)).default({}),
     /** Issues the owner dismissed, by issueKey. */
     dismissed: z.array(z.string()).default([]),
+    source: ProjectSource.default({ text: "", pages: [], requests: [] }),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
@@ -51,8 +67,23 @@ export const ContentAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set-price"), item: Id, variant: z.int().min(0).default(0), amount: z.number().nonnegative() }),
   z.object({ type: z.literal("set-name"), item: Id, name: z.string().trim().min(1) }),
   z.object({ type: z.literal("set-available"), item: Id, available: z.boolean() }),
-  z.object({ type: z.literal("add-dish"), section: Id, name: z.string().trim().min(1), amount: z.number().nonnegative().optional() }),
+  /** A new item at the end of a section: one price, or all of them; a description and diet mark if given. */
+  z.object({
+    type: z.literal("add-dish"),
+    section: Id,
+    name: z.string().trim().min(1),
+    amount: z.number().nonnegative().optional(),
+    prices: z.array(Price).max(6).optional(),
+    desc: z.string().trim().min(1).optional(),
+    diet: Diet.optional(),
+  }),
   z.object({ type: z.literal("remove-dish"), item: Id }),
+  /** All of an item's prices at once: one, or labelled variants such as half and full. */
+  z.object({ type: z.literal("set-prices"), item: Id, prices: z.array(Price).max(6) }),
+  /** An item's description; null removes it. */
+  z.object({ type: z.literal("set-desc"), item: Id, desc: z.string().trim().min(1).nullable() }),
+  /** An item's diet mark; null removes it. */
+  z.object({ type: z.literal("set-diet"), item: Id, diet: Diet.nullable() }),
   z.object({ type: z.literal("set-title"), title: z.string().trim().min(1) }),
   /** A poster line: the headline, the offer, a date. Its role stays; only the words change. */
   z.object({ type: z.literal("set-block-text"), block: Id, text: z.string().trim().min(1) }),
@@ -100,6 +131,14 @@ export function contentOps(menu: MenuDocument, action: ContentAction): PatchOp[]
       return [{ op: "replace", path: `/items/${action.item}/name`, value: action.name }];
     case "set-available":
       return [{ op: "replace", path: `/items/${action.item}/available`, value: action.available }];
+    case "set-prices":
+      return [{ op: "replace", path: `/items/${action.item}/prices`, value: action.prices }];
+    case "set-desc":
+      if (action.desc === null) return item!.desc ? [{ op: "remove", path: `/items/${action.item}/desc` }] : [];
+      return [{ op: item!.desc ? "replace" : "add", path: `/items/${action.item}/desc`, value: action.desc }];
+    case "set-diet":
+      if (action.diet === null) return item!.diet ? [{ op: "remove", path: `/items/${action.item}/diet` }] : [];
+      return [{ op: item!.diet ? "replace" : "add", path: `/items/${action.item}/diet`, value: action.diet }];
     case "set-title":
       return [{ op: "replace", path: "/title", value: action.title }, ...(menu.titleUnset ? [{ op: "remove" as const, path: "/titleUnset" }] : [])];
     case "set-block-text":
@@ -200,7 +239,8 @@ export function contentOps(menu: MenuDocument, action: ContentAction): PatchOp[]
       const root = slug(action.name) || "dish";
       let id = root;
       for (let n = 2; menu.items[id]; n++) id = `${root}-${n}`;
-      const value = { name: action.name, prices: action.amount === undefined ? [] : [{ amount: action.amount }], available: true, tags: [], addons: [] };
+      const prices = action.prices ?? (action.amount === undefined ? [] : [{ amount: action.amount }]);
+      const value = { name: action.name, prices, available: true, tags: [], addons: [], ...(action.desc ? { desc: action.desc } : {}), ...(action.diet ? { diet: action.diet } : {}) };
       return [
         { op: "add", path: `/items/${id}`, value },
         { op: "add", path: `/sections/${action.section}/order/-`, value: id },

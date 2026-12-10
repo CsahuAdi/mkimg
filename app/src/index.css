@@ -229,3 +229,15 @@ textarea.input.dropping { border-color: var(--blue); background: var(--info); }
 .colours { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .colours label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
 .colours input[type='color'] { width: 100%; height: 30px; border: 1px solid var(--border); border-radius: 6px; padding: 2px; background: var(--panel); cursor: pointer; }
+
+/* Ask for a change: a request in words, and what it did. */
+.ask { display: flex; flex-direction: column; gap: 8px; }
+.stage .ask { padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--border); }
+.ask-row { display: flex; gap: 8px; }
+.ask-row .input { flex: 1; min-width: 0; }
+.ask-result { font-size: 13px; line-height: 1.5; background: var(--ground); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; max-height: 180px; overflow: auto; }
+.ask-result.err { border-color: #e2b4b4; color: #8a1c1c; background: #fdf3f3; }
+.ask-result ul { margin: 4px 0 6px; padding-left: 18px; }
+.ask-result p { margin: 4px 0; }
+.ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ask-note { color: var(--warn-text); }

@@ -311,7 +311,20 @@ A web canvas showing the same HTML, made editable.
 - A content panel shows the menu document as a table: name, price or variants, diet mark and availability, plus a description where the user added one. Editing a price there updates every format.
 - AI commands work on the selection: "make this section stand out", "add a combos section", "make it fit on one page".
 - Structure changes as well as words. The content panel adds, removes, retypes and reorders lines, figures, sections and items (drag by the handle), edits notes and the line under the name, and changes the kind. The workspace adds and removes formats, sets the page, text and accent colours, and picks a layout per format, offering only layouts that can hold the content. An edit that changes the structure (the kind, the parts in order, which sections have items, a subtitle or notes appearing) lays every format out again. The new layout keeps the style and colours, the photo, the background, the layout and page count the owner chose, and every element placed by hand that is still on the same page. A chosen layout that no longer suits the content is let go, and the owner is told. Built (step 1 of editing).
-- Asking for a change (planned, steps 2 to 4): a box under the canvas, scoped to the selection. A model task "edit" turns the request into the same actions, checked against the project's sources: the owner's text, pages found by search, and the request's own words. It applies as one undo step and shows what changed. Web searches run inside edits, and suggestions are offered for the selection. Rewording only when asked, marked as written by AI.
+- Asking for a change in words. A box under the canvas, and one on the "Here's what we found" card, take a request such as "add a chart of these figures and use dark green". A model task "edit" lists each part of the request, then answers with the editor's own actions, each tied to its part. Code checks them before anything changes:
+  - Every word and figure must come from the project's sources: the owner's text, the pages found by search, every request so far, and the content as it is. These sources are stored with the project.
+  - New words are allowed only when the owner asks for them ("catchier", "reword", "translate"). Figures never are.
+  - Diet marks only when the owner gives them.
+  - Every part of the request has an action, or the reply says why not.
+  - A chart or stats poster must have its figures.
+  - The content edits are tried in order, then the editor applies them all as one batch. That means one layout, one undo step, and nothing kept if any action is refused.
+  - What fails goes back to the model, up to twice.
+  The owner sees what changed, as a sentence per action, with an Undo. Words the AI wrote are pointed out to be read before publishing; a request that cannot be done is answered in words. Built (step 2 of editing).
+- Web searches inside edits. A request for public facts nobody gave ("add a chart of India's solar capacity by year") lists searches instead of asking. The pages found come back as sources, and the whole request is answered from them:
+  - Figures are copied exactly and labelled with what the page says they count ("added each year" is not total capacity).
+  - A "Source:" line goes last and is added only with the figures it credits. The pages used join the project's sources, so a later request can use them without searching again; figures taken from saved pages are pointed out too.
+  - If the search finds nothing, the rest of the request is still made and the reply says what is missing.
+  Guards that came from live runs: a change to the owner's own lines is left out unless the request is about them. A removal needs a word such as remove or replace, and the kind changes only when a kind is named. A new figure written over one of the owner's lines is added after it instead. Figures added together stay together, nothing new goes above the headline unless asked, and a bar may not be labelled with its own figure. Built (step 3 of editing). Planned: scope to the selection and suggestions (step 4).
 - Every action is a patch, giving undo, redo and version history, with each change marked as the user's or the AI's.
 - Works on phone, tablet and desktop; the layout per device is in Product experience.
 

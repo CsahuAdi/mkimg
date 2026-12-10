@@ -78,8 +78,12 @@ export interface Brief {
   tone: string[];
   questions: BriefDraft["questions"];
   assumptions: string[];
-  /** Web pages the brief's facts came from, when the owner asked for facts they did not give. */
-  sources?: { title: string; url: string }[];
+  /** Web pages the brief's facts came from, when the owner asked for facts they did not give, with the passages used. */
+  sources?: { title: string; url: string; content?: string }[];
+  /** What the owner sent, which later changes are checked against. */
+  input?: string;
+  /** Changes the owner asked for in words while checking the brief. */
+  requests?: string[];
 }
 
 /** The section name the brief uses for dishes with no heading in the input. */

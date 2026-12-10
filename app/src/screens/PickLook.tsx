@@ -50,7 +50,9 @@ export function PickLook(props: { meta: Meta; brief: Brief; onBack: () => void; 
     setBusy(true)
     setError(undefined)
     try {
-      props.onCreated(await api.create({ menu: brief.menu, formats: brief.formats, style, ai, ...(brief.menuUrl ? { menuUrl: brief.menuUrl } : {}) }))
+      // What the content came from goes with it, so later changes asked for in words are checked against it.
+      const source = { text: brief.input ?? '', pages: (brief.sources ?? []).map((s) => ({ title: s.title, url: s.url, content: s.content ?? '' })), requests: brief.requests ?? [] }
+      props.onCreated(await api.create({ menu: brief.menu, formats: brief.formats, style, ai, source, ...(brief.menuUrl ? { menuUrl: brief.menuUrl } : {}) }))
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)

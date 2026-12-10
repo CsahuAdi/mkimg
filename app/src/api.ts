@@ -16,6 +16,16 @@ export interface ProjectView {
   failed?: string[]
 }
 
+/** What a change asked for in words did. */
+export interface AskReply {
+  changes: string[]
+  reply: string
+  written: string[]
+  /** Web searches run for facts the request needed, and the pages the change used. */
+  searched: string[]
+  found: { title: string; url: string }[]
+}
+
 export interface Meta {
   formats: { id: string; name: string; unit: 'mm' | 'px'; role: 'full-menu' | 'promo'; maxPages: number }[]
   styles: { id: string; name: string }[]
@@ -84,7 +94,12 @@ export const api = {
   projects: () => call<{ projects: (Pick<Project, 'id' | 'name' | 'formats' | 'style' | 'updatedAt'> & { kind: ContentKind })[] }>('/api/projects'),
   project: (id: string) => call<ProjectView>(`/api/projects/${id}`),
   brief: (text: string, kind?: ContentKind) => call<{ brief: Brief }>('/api/brief', { body: { text, ...(kind ? { kind } : {}) } }),
-  create: (args: { menu: Brief['menu']; formats: string[]; style: string; menuUrl?: string; ai: boolean }) => call<ProjectView>('/api/projects', { body: args }),
+  create: (args: { menu: Brief['menu']; formats: string[]; style: string; menuUrl?: string; ai: boolean; source?: { text: string; pages: { title: string; url: string; content: string }[]; requests: string[] } }) =>
+    call<ProjectView>('/api/projects', { body: args }),
+  ask: (id: string, request: string) => call<ProjectView & AskReply>(`/api/projects/${id}/ask`, { body: { request } }),
+  /** A change to the content still being checked, before there is a design. */
+  askBrief: (args: { request: string; menu: Brief['menu']; formats: string[]; style: string; input?: string; sources?: { title: string; url: string; content: string }[]; requests?: string[] }) =>
+    call<{ menu: Brief['menu']; formats: Brief['formats']; style: Brief['style']; sources: { title: string; url: string; content: string }[]; requests: string[]; notes: string[] } & AskReply>('/api/brief/ask', { body: args }),
   sample: (fixture: string, style: string) => call<ProjectView>('/api/projects/sample', { body: { fixture, style } }),
   act: (id: string, action: EditorAction) => call<ProjectView>(`/api/projects/${id}/actions`, { body: action }),
   previews: (menu: Brief['menu'], format: string, menuUrl?: string) =>

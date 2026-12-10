@@ -106,7 +106,7 @@ export async function parseBrief(model: StructuredModel, input: string, options:
   // The pages the credit line names; all of them if it names none.
   const credit = Object.values(result.brief.menu.blocks).map((b) => ("text" in b ? (b.text ?? "") : "")).join(" ").toLowerCase();
   const used = found.filter((r) => credit.includes(siteName(r.url).toLowerCase()));
-  result.brief.sources = (used.length ? used : found).map((r) => ({ title: r.title, url: r.url }));
+  result.brief.sources = (used.length ? used : found).map((r) => ({ title: r.title, url: r.url, content: r.content }));
   result.brief.assumptions.push(`The figures come from a web search (${[...new Set(result.brief.sources.map((s) => siteName(s.url)))].join(", ")}); check them before you publish`);
   return result;
 }
@@ -235,6 +235,18 @@ function figureBlock(b: BriefDraft["blocks"][number], text: string): Block | und
   }
 }
 
+/** A poster line or figure from its draft; undefined for a figure with nothing in it or a line with no words. */
+export function draftBlock(b: BriefDraft["blocks"][number]): Block | undefined {
+  const text = b.text.trim();
+  const figure = figureBlock(b, text);
+  if ((FIGURE_TYPES as readonly string[]).includes(b.type)) return figure;
+  if (!text) return undefined;
+  if (b.type === "offer" || b.type === "place") return { type: b.type, text };
+  if (b.type === "when") return { type: "when", text, ...(b.date && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? { date: b.date } : {}) };
+  if (b.type === "cta") return { type: "cta", text, ...(b.url && URL.canParse(b.url) ? { url: b.url } : {}) };
+  return { type: "text", role: b.type as "headline" | "kicker" | "body" | "fine-print", text };
+}
+
 export function toBrief(draft: BriefDraft): Converted {
   const assumptions = [...draft.assumptions];
   const spec = KINDS[draft.kind];
@@ -284,17 +296,11 @@ export function toBrief(draft: BriefDraft): Converted {
   const blockOrder: string[] = [];
   const blockIds = new Set<string>();
   for (const b of draft.blocks) {
-    const text = b.text.trim();
-    const figure = figureBlock(b, text);
-    // A figure with nothing in it, or a line with no words, is left out.
-    if ((FIGURE_TYPES as readonly string[]).includes(b.type) ? !figure : !text) continue;
+    const block = draftBlock(b);
+    if (!block) continue;
     const id = unique(b.type, "block", blockIds);
     blockOrder.push(id);
-    if (figure) blocks[id] = figure;
-    else if (b.type === "offer" || b.type === "place") blocks[id] = { type: b.type, text };
-    else if (b.type === "when") blocks[id] = { type: "when", text, ...(b.date && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? { date: b.date } : {}) };
-    else if (b.type === "cta") blocks[id] = { type: "cta", text, ...(b.url && URL.canParse(b.url) ? { url: b.url } : {}) };
-    else if (b.type === "headline" || b.type === "kicker" || b.type === "body" || b.type === "fine-print") blocks[id] = { type: "text", role: b.type, text };
+    blocks[id] = block;
   }
 
   if (draft.questions.length === 0) {

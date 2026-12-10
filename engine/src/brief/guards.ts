@@ -30,7 +30,7 @@ export function asciiDigits(text: string): string {
   });
 }
 
-function numbersIn(text: string): Set<number> {
+export function numbersIn(text: string): Set<number> {
   const found = new Set<number>();
   for (const m of asciiDigits(text.normalize("NFKC")).matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const n = Number(m[0].replace(/,/g, ""));
@@ -67,6 +67,7 @@ function figureErrors(block: BriefDraft["blocks"][number], src: Source, words: (
     for (const row of block.rows) {
       words(`The chart label`, row.label);
       if (!src.numbers.has(row.value)) errors.push(`Chart value ${row.value} for "${row.label}" is not in the input; use only figures the input gives`);
+      if (numbersIn(row.label).has(row.value)) errors.push(`The chart label "${row.label}" is its figure; label each bar with what it measures (a year, a place, a kind)`);
       if (row.value < 0) errors.push(`Chart value ${row.value} for "${row.label}" is negative; bars start from zero`);
       if (row.shown) {
         words(`The chart figure for "${row.label}"`, row.shown);

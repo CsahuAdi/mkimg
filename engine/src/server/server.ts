@@ -20,7 +20,9 @@ import { planScene } from "../plan/planner";
 import { CONTENT_KINDS, MenuDocument, type Scene } from "../schema";
 import { getStyle, styles } from "../styles";
 import { EditorAction, exportProject, newProject, openIssues, ProjectEditor, ProjectStore } from "../project/editor";
-import type { ProjectIssue } from "../project/project";
+import { ContentAction, contentOps, SourcePage, type ProjectIssue, type ProjectSource } from "../project/project";
+import { askForChange, type EditResult } from "../project/ask";
+import { editMenu } from "../patch/apply";
 import { loadMenu } from "../fixtures/load";
 import { KINDS, kindOf } from "../kinds";
 import { AssetError, AssetStore, MAX_ASSET_BYTES, sceneAsset, sniffImage } from "../assets/store";
@@ -48,11 +50,27 @@ export interface ServerOptions {
   search?: SearchTool;
   /** Stands in for the network in stock searches (tests). */
   stockFetch?: StockFetch;
+  /** The address to listen on; every interface when left out, so other devices on the network can open it. */
+  host?: string;
 }
 
 /** The aspect ratios an image model draws, and the one nearest a canvas. */
 const ASPECTS = { "1:1": 1, "4:5": 0.8, "3:4": 0.75, "9:16": 0.5625, "16:9": 16 / 9 } as const;
 const nearestAspect = (ratio: number) => (Object.entries(ASPECTS) as [keyof typeof ASPECTS, number][]).sort((a, b) => Math.abs(Math.log(a[1] / ratio)) - Math.abs(Math.log(b[1] / ratio)))[0]![0];
+
+const AskBody = z.object({ request: z.string().trim().min(1).max(2_000) });
+
+/** What an asked-for change tells the owner, or why it could not be made. */
+function asked(result: EditResult<unknown>) {
+  if (result.applied === undefined && result.changes.length === 0 && !result.reply) {
+    const last = result.attempts.at(-1)?.errors ?? [];
+    throw new HttpError(422, `That change could not be made as asked${last[0] ? ` (${last[0]})` : ""}. Try saying it another way, or make it in the panel.`);
+  }
+  return { changes: result.changes, reply: result.reply, written: result.written, searched: result.searched ?? [], found: (result.found ?? []).map((p) => ({ title: p.title, url: p.url })) };
+}
+
+/** Words the AI wrote are pointed out, so they are read before anything is published. */
+const writtenNote = (result: EditResult<unknown>) => (result.written.length ? [`Written by AI, not copied from you: ${result.written.join(", ")}. Read it before you publish.`] : []);
 
 const CreateProject = z.object({
   menu: MenuDocument,
@@ -60,6 +78,8 @@ const CreateProject = z.object({
   style: z.enum(STYLE_IDS),
   menuUrl: z.url().optional(),
   accentColor: z.string().optional(),
+  /** What the content was read from, kept so later changes can be checked against it. */
+  source: z.object({ text: z.string().max(20_000).default(""), pages: z.array(SourcePage).max(20).default([]), requests: z.array(z.string().max(2_000)).max(50).default([]) }).optional(),
   /** Plan and review the layouts with the model (several requests per format) instead of the rules. */
   ai: z.boolean().default(false),
 });
@@ -131,7 +151,7 @@ export async function startServer(port: number, options: ServerOptions) {
         const { text, kind } = z.object({ text: z.string().trim().min(1).max(20_000), kind: z.enum(CONTENT_KINDS).optional() }).parse(await body(req));
         const result = await parseBrief(options.model, text, { ...(kind ? { kind } : {}), ...(options.search ? { search: options.search } : {}) });
         if (!result.brief) throw new HttpError(422, "That could not be read. Try pasting it as plain lines, one item, date or figure per line.");
-        return { brief: result.brief };
+        return { brief: { ...result.brief, input: text } };
       },
     ],
     [
@@ -170,7 +190,7 @@ export async function startServer(port: number, options: ServerOptions) {
         const args = CreateProject.parse(await body(req));
         if (args.ai && !options.model) throw new HttpError(503, "No model is set up for AI layouts");
         const brief: Brief = { menu: args.menu, formats: args.formats, style: args.style, styleFromOwner: true, tone: [], questions: [], assumptions: [], ...(args.menuUrl ? { menuUrl: args.menuUrl } : {}), ...(args.accentColor ? { accentColor: args.accentColor } : {}) };
-        return create(brief, args.ai);
+        return create(brief, args.ai, args.source);
       },
     ],
     [
@@ -199,6 +219,67 @@ export async function startServer(port: number, options: ServerOptions) {
         const action = EditorAction.parse(await body(req));
         const { refit, relaid, notes, ms } = await e.apply(action);
         return { ...view(e), refit, relaid, notes, ms: Math.round(ms) };
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/projects\/([\w-]+)\/ask$/,
+      async (req, m) => {
+        // A change asked for in words: made as one undo step, or not at all.
+        if (!options.model) throw new HttpError(503, "No model is set up: add GEMINI_API_KEY to engine/.env");
+        const { request } = AskBody.parse(await body(req));
+        const e = await editorFor(m[1]!);
+        const p = e.project;
+        const result = await askForChange(
+          options.model,
+          { menu: p.menu, formats: p.formats, style: p.style, scenes: p.scenes, source: p.source },
+          request,
+          (actions, pages) => e.apply({ type: "batch", actions, author: "ai", source: { request, pages } }),
+          options.search ? { search: options.search } : {},
+        );
+        const { refit = [], relaid = [], notes = [], ms = 0 } = result.applied ?? {};
+        return { ...view(e), refit, relaid, notes: [...notes, ...result.notes, ...writtenNote(result)], ms: Math.round(ms), ...asked(result) };
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/brief\/ask$/,
+      async (req) => {
+        // The same, on the content the owner is still checking: no layouts yet, so content, formats and style.
+        if (!options.model) throw new HttpError(503, "No model is set up: add GEMINI_API_KEY to engine/.env");
+        const args = z
+          .object({
+            request: AskBody.shape.request,
+            menu: MenuDocument,
+            formats: z.array(z.enum(FORMAT_IDS)).min(1),
+            style: z.enum(STYLE_IDS),
+            input: z.string().max(20_000).default(""),
+            sources: z.array(SourcePage).max(20).default([]),
+            requests: z.array(z.string()).max(50).default([]),
+          })
+          .parse(await body(req));
+        const ctx = { menu: args.menu, formats: args.formats, style: args.style, source: { text: args.input, pages: args.sources, requests: args.requests } };
+        const result = await askForChange(options.model, ctx, args.request, async (actions, pages) => {
+          let { menu, formats, style } = args;
+          for (const a of actions) {
+            if (ContentAction.safeParse(a).success) menu = editMenu(menu, contentOps(menu, a as ContentAction), "ai");
+            else if (a.type === "add-format") formats = formats.includes(a.format) ? formats : [...formats, a.format];
+            else if (a.type === "remove-format") {
+              if (formats.length === 1) throw new EditRejected("Keep at least one format");
+              formats = formats.filter((f) => f !== a.format);
+            } else if (a.type === "set-style") style = a.style;
+            else throw new EditRejected(`${a.type} is chosen once the design is made`);
+          }
+          // Pages the change used join the brief's sources, as they would a project's.
+          const known = new Set(args.sources.map((s) => s.url));
+          return { menu, formats, style, sources: [...args.sources, ...pages.filter((pg) => !known.has(pg.url))] };
+        }, options.search ? { search: options.search } : {});
+        return {
+          ...(result.applied ?? { menu: args.menu, formats: args.formats, style: args.style, sources: args.sources }),
+          requests: result.applied ? [...args.requests, args.request] : args.requests,
+          notes: [...result.notes, ...writtenNote(result)],
+          ...asked(result),
+        };
       },
     ],
     [
@@ -297,7 +378,7 @@ export async function startServer(port: number, options: ServerOptions) {
     ],
   ];
 
-  async function create(brief: Brief, ai: boolean) {
+  async function create(brief: Brief, ai: boolean, source?: Partial<ProjectSource>) {
     const composed = await composeFromBrief({ browser, brief, model: options.model, planner: ai ? options.model : null, reviewer: ai ? options.model : null });
     const scenes: Record<string, Scene> = {};
     const issues: Record<string, ProjectIssue[]> = {};
@@ -311,7 +392,7 @@ export async function startServer(port: number, options: ServerOptions) {
       issues[s.format] = s.issues.map((i) => ({ kind: i.kind, ...(i.nodeId ? { nodeId: i.nodeId } : {}), ...(i.itemId ? { itemId: i.itemId } : {}), detail: i.detail }));
     }
     if (Object.keys(scenes).length === 0) throw new HttpError(422, "No format could be laid out");
-    const project = newProject({ menu: brief.menu, style: brief.style, scenes, issues });
+    const project = newProject({ menu: brief.menu, style: brief.style, scenes, issues, ...(source ? { source } : {}) });
     await store.save(project);
     const e = new ProjectEditor(browser, project, (p) => store.save(p), assets);
     editors.set(project.id, e);
@@ -346,7 +427,7 @@ export async function startServer(port: number, options: ServerOptions) {
   });
   // Composing with AI layouts can take minutes on the free tier.
   server.requestTimeout = 0;
-  await new Promise<void>((resolve) => server.listen(port, resolve));
+  await new Promise<void>((resolve) => (options.host ? server.listen(port, options.host, resolve) : server.listen(port, resolve)));
   return {
     server,
     browser,

@@ -9,6 +9,20 @@ import { listColumns, listPageDoc, listPagePlan, pageDoc, pagePlan, paginateList
 
 export const COMPOSITION_IDS = ["masthead-columns", "offset-hero", "photo-corner", "text-only", "stacked", "post-hero", "post-split", "poster-type", "poster-photo", "poster-band"] as const;
 export type CompositionId = (typeof COMPOSITION_IDS)[number];
+
+/** What the owner calls each layout. */
+export const COMPOSITION_NAMES: Record<CompositionId, string> = {
+  "masthead-columns": "Title across the top, columns below",
+  "offset-hero": "Photo beside the first column",
+  "photo-corner": "Round photo in the corner",
+  "text-only": "Text only, in columns",
+  stacked: "One centred column",
+  "post-hero": "Photo band under the title",
+  "post-split": "Round photo beside the title",
+  "poster-type": "Type only, no photo",
+  "poster-band": "Offer on a colour band",
+  "poster-photo": "Photo under the headline",
+};
 export const HERO_SIZES = ["none", "small", "medium", "large"] as const;
 export type HeroSize = (typeof HERO_SIZES)[number];
 

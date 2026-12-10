@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { api, type Meta } from '../api'
 import { blockStrings, KINDS, type Brief, type ContentKind } from '../engine'
 import { blockName, formatName } from '../describe'
+import { AskBar } from '../workspace/AskBar'
 import { Onboarding } from './Onboarding'
 
 /** Formats when nothing is chosen yet: a page, a post and a story cover most uses. */
@@ -24,6 +25,8 @@ export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: B
   const [brief, setBrief] = useState<Brief>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  // The brief before the last change asked for in words, for its Undo.
+  const [before, setBefore] = useState<{ brief: Brief; formats: string[] }>()
 
   const read = async () => {
     setBusy(true)
@@ -31,6 +34,7 @@ export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: B
     try {
       const { brief } = await api.brief(text, chosen)
       setBrief(brief)
+      setBefore(undefined)
       // What the owner asked for in their message wins over the default selection.
       // A kind we found (when none was chosen) brings its usual formats, unless the owner picked some.
       if (brief.formats.length) setFormats(brief.formats)
@@ -68,6 +72,29 @@ export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: B
     setChosen(kind)
     setBrief(undefined)
     if (!formatsTouched) setFormats(props.meta.kinds.find((k) => k.id === kind)?.defaultFormats ?? ANY_FORMATS)
+  }
+
+  const ask = async (request: string) => {
+    const b = brief!
+    const r = await api.askBrief({
+      request,
+      menu: b.menu,
+      formats: formats as Brief['formats'],
+      style: b.style,
+      input: b.input ?? text,
+      sources: (b.sources ?? []).map((s) => ({ title: s.title, url: s.url, content: s.content ?? '' })),
+      requests: b.requests ?? [],
+    })
+    if (r.changes.length) {
+      setBefore({ brief: b, formats })
+      // A default the request replaced is no longer an assumption.
+      const same = (x: string[], y: string[]) => x.length === y.length && x.every((v) => y.includes(v))
+      const assumptions = b.assumptions.filter((t) => !(t.startsWith("No format was named") && !same(r.formats, formats)) && !(t.startsWith("No look was described") && r.style !== b.style))
+      setBrief({ ...b, menu: r.menu, style: r.style, requests: r.requests, assumptions, sources: r.sources.length ? r.sources : b.sources })
+      setFormats(r.formats)
+      setFormatsTouched(true)
+    }
+    return { changes: r.changes, reply: r.reply, notes: r.notes, found: r.found }
   }
 
   const setPrice = (itemId: string, amount: number) => {
@@ -231,6 +258,22 @@ export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: B
               ))}
             </ul>
           )}
+          <div style={{ marginTop: 16 }}>
+            <AskBar
+              onAsk={ask}
+              onUndo={
+                before
+                  ? () => {
+                      setBrief(before.brief)
+                      setFormats(before.formats)
+                      setBefore(undefined)
+                    }
+                  : undefined
+              }
+              unavailable={props.meta.ai ? undefined : 'Asking for changes needs a Gemini key in engine/.env'}
+              placeholder='Anything to change? "Make it an event poster", "split the drinks into hot and cold", "add a story"'
+            />
+          </div>
           <div style={{ marginTop: 18 }}>
             <button className="btn btn-primary btn-big" disabled={(dishes === 0 && lines === 0) || formats.length === 0} onClick={() => props.onNext({ ...brief, formats: formats as Brief['formats'] })}>
               Choose a look

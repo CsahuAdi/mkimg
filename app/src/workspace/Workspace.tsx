@@ -4,6 +4,7 @@ import { formatName, issueText } from '../describe'
 import type { EditorAction, Rect, Scene } from '../engine'
 import { Logo } from '../screens/Onboarding'
 import { pagePx } from '../ScenePreview'
+import { AskBar } from './AskBar'
 import { Canvas } from './Canvas'
 import { MenuPanel } from './MenuPanel'
 import { Properties } from './Properties'
@@ -71,6 +72,23 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
     },
     [project.id, say],
   )
+
+  // A change asked for in words: one undo step, listed under the box.
+  const ask = async (request: string) => {
+    setPending((n) => n + 1)
+    try {
+      const next = await api.ask(project.id, request)
+      setView(next)
+      const added = next.project.formats.find((f) => !project.formats.includes(f))
+      if (added) {
+        setFormat(added)
+        setPage(0)
+      }
+      return { changes: next.changes, reply: next.reply, notes: next.notes ?? [], found: next.found }
+    } finally {
+      setPending((n) => n - 1)
+    }
+  }
 
   const move = (id: string, rect: Rect, snapped: string[]) => {
     const node = scene.nodes[id]!
@@ -231,6 +249,13 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
               onMeasured={setBoxes}
             />
           </div>
+          <AskBar
+            onAsk={ask}
+            onUndo={() => act({ type: 'undo' })}
+            busy={pending > 0}
+            unavailable={props.meta.ai ? undefined : 'Asking for changes needs a Gemini key in engine/.env'}
+            placeholder={project.menu.blockOrder.length ? `Ask for a change: ${props.meta.search ? '"add a chart of India\'s solar capacity by year"' : '"add a chart of these figures"'}, "make it an event poster", "use dark blue"` : 'Ask for a change: "add Kulfi to desserts at 120", "make it two columns", "add an Instagram story"'}
+          />
           <footer className="stage-foot">
             <button className="btn btn-small btn-icon" onClick={() => setZoom(Math.max(0.1, scale / 1.25))} title="Zoom out">
               −

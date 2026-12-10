@@ -91,7 +91,9 @@ describe("facts the owner asks for but does not give", () => {
     expect(blocks.find((b) => b.type === "chart")).toMatchObject({ rows: expect.arrayContaining([expect.objectContaining({ label: "Solar Power", value: 105.65 })]) });
     expect(blocks.at(-1)).toMatchObject({ text: "Source: mnre.gov.in" });
     // Only the page the credit names; the other was searched but not used.
-    expect(brief.sources).toEqual([{ title: "Physical progress in renewable energy", url: "https://mnre.gov.in/physical-progress/" }]);
+    expect(brief.sources).toEqual([expect.objectContaining({ title: "Physical progress in renewable energy", url: "https://mnre.gov.in/physical-progress/" })]);
+    // The passages stay with the brief, so a later change can be checked against them.
+    expect(brief.sources![0]!.content).toMatch(/\d/);
     expect(brief.assumptions.join(" ")).toMatch(/web search \(mnre\.gov\.in\)/);
     // The second reading sees the sources; the first did not.
     expect(model.requests[0]!.user).not.toContain("<sources>");

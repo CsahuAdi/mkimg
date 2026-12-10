@@ -2,8 +2,11 @@ import type * as z from "zod";
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
-/** "read" transcribes a photo or a scanned document into text, before any brief is made from it. */
-export type Task = "read" | "brief" | "plan" | "critique" | "fix";
+/**
+ * "read" transcribes a photo or a scanned document into text, before any brief is made from it.
+ * "edit" turns a change the owner asks for in words into editor actions.
+ */
+export type Task = "read" | "brief" | "edit" | "plan" | "critique" | "fix";
 
 /** An image or document sent with the request: a rendered page for the vision critique, or a photo or scan to read. */
 export interface RequestImage {
@@ -82,7 +85,7 @@ export class ScriptedModel implements StructuredModel {
 /** Passes calls through and keeps every output, so a live run can be replayed with ScriptedModel. */
 export class RecordingModel implements StructuredModel {
   readonly name: string;
-  readonly recorded: Record<Task, unknown[]> = { read: [], brief: [], plan: [], critique: [], fix: [] };
+  readonly recorded: Record<Task, unknown[]> = { read: [], brief: [], edit: [], plan: [], critique: [], fix: [] };
 
   constructor(private readonly inner: StructuredModel) {
     this.name = inner.name;

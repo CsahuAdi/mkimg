@@ -15,7 +15,7 @@ import { Asset, HexColor, Id, type ContentKind, type MenuDocument, type PatchOp,
 import { assetUrls, storeId, type AssetStore } from "../assets/store";
 import type { RenderInput, RenderOptions } from "../renderer";
 import { getStyle } from "../styles";
-import { ContentAction, contentOps, issueKey, Project, structureKey, type ProjectIssue } from "./project";
+import { ContentAction, contentOps, issueKey, Project, structureKey, type ProjectIssue, type SourcePage } from "./project";
 
 const Rect = z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() });
 
@@ -50,6 +50,22 @@ export type LayoutAction = z.infer<typeof LayoutAction>;
 
 export const EditorAction = z.discriminatedUnion("type", [...ContentAction.options, ...LayoutAction.options]);
 export type EditorAction = z.infer<typeof EditorAction>;
+
+/**
+ * Several edits as one: the content ones applied together and laid out once, then the layout ones
+ * in order. One undo step reverts them all; if any is refused, none is applied. A change the owner
+ * asked for in words comes as one, with the request and any pages found for it, which join the
+ * project's sources. Not an action the editor's API takes directly.
+ */
+export interface BatchAction {
+  type: "batch";
+  actions: Exclude<EditorAction, { type: "undo" | "redo" }>[];
+  /** Who wrote the content: "ai" when a model turned the owner's request into these edits. */
+  author?: "user" | "ai";
+  source?: { request: string; pages?: SourcePage[] };
+}
+
+const isContent = (a: EditorAction): a is ContentAction => ContentAction.options.some((o) => o.shape.type.value === a.type);
 
 type Snapshot = Pick<Project, "menu" | "scenes" | "issues" | "style" | "dismissed" | "formats">;
 
@@ -94,13 +110,13 @@ export class ProjectEditor {
     return this.future.length > 0;
   }
 
-  apply(action: EditorAction): Promise<ActionResult> {
+  apply(action: EditorAction | BatchAction): Promise<ActionResult> {
     const run = this.queue.then(() => this.run(action));
     this.queue = run.catch(() => undefined);
     return run;
   }
 
-  private async run(action: EditorAction): Promise<ActionResult> {
+  private async run(action: EditorAction | BatchAction): Promise<ActionResult> {
     const started = performance.now();
     const before = this.snapshot();
     let refit: string[] = [];
@@ -110,6 +126,41 @@ export class ProjectEditor {
     const result = (): ActionResult => ({ project: this.project, refit, relaid, notes, ms: performance.now() - started });
 
     switch (action.type) {
+      case "batch": {
+        const past = [...this.past];
+        const merge = (r: { refit: string[]; relaid: string[]; notes: string[] }) => {
+          refit = [...new Set([...refit, ...r.refit])];
+          relaid = [...new Set([...relaid, ...r.relaid])];
+          notes.push(...r.notes);
+        };
+        try {
+          const content = action.actions.filter(isContent);
+          if (content.length) {
+            const r = await this.editContent(p, content, action.author ?? "user");
+            await this.commit(r.project);
+            merge(r);
+          }
+          for (const a of action.actions.filter((a) => !isContent(a))) merge(await this.run(a));
+        } catch (err) {
+          // Nothing of a refused batch stays.
+          this.past = past;
+          this.project = { ...p, ...before };
+          await this.save?.(this.project);
+          throw err;
+        }
+        const added = action.source;
+        if (added) {
+          const source = this.project.source;
+          const known = new Set(source.pages.map((pg) => pg.url));
+          await this.commit({ ...this.project, source: { ...source, requests: [...source.requests, added.request], pages: [...source.pages, ...(added.pages ?? []).filter((pg) => !known.has(pg.url))] } });
+        }
+        this.past = [...past, before].slice(-UNDO_LIMIT);
+        this.future = [];
+        // Formats that were removed are not reported as fitted.
+        refit = refit.filter((f) => this.project.scenes[f]);
+        relaid = relaid.filter((f) => this.project.scenes[f]);
+        return result();
+      }
       case "undo":
       case "redo": {
         const from = action.type === "undo" ? this.past : this.future;
@@ -250,26 +301,40 @@ export class ProjectEditor {
         break;
       }
       default: {
-        const menu = editMenu(p.menu, contentOps(p.menu, action), "user", this.now());
-        refit = p.formats;
-        // New parts, fewer parts or another kind: the formats are laid out again around what the owner placed.
-        if (structureKey(menu) !== structureKey(p.menu)) {
-          relaid = p.formats;
-          await this.commit(await this.relayout({ ...p, menu }, p.menu, p.formats, notes), before);
-          break;
-        }
-        const linked = action.type === "set-block-url" ? this.followLink(p, action.block, action.url) : p.scenes;
-        // A figure split across pages that gained or lost rows is dealt out again.
-        const scenes = Object.fromEntries(
-          Object.entries(linked).map(([format, scene]) => {
-            const ops = rangeOps(scene, menu);
-            return [format, ops.length ? editScene(scene, ops, "ai", this.now()) : scene];
-          }),
-        );
-        await this.commit(await this.fitAll({ ...p, menu, scenes }, refit), before);
+        const r = await this.editContent(p, [action], "user");
+        ({ refit, relaid } = r);
+        notes.push(...r.notes);
+        await this.commit(r.project, before);
       }
     }
     return result();
+  }
+
+  /**
+   * Content edits in order, each checked against the content as the ones before it left it, then
+   * one layout: laid out again if the parts changed (new parts, fewer, another kind), else fitted.
+   */
+  private async editContent(p: Project, actions: ContentAction[], author: "user" | "ai"): Promise<{ project: Project; refit: string[]; relaid: string[]; notes: string[] }> {
+    const notes: string[] = [];
+    let menu = p.menu;
+    let scenes = p.scenes;
+    for (const action of actions) {
+      const next = editMenu(menu, contentOps(menu, action), author, this.now());
+      if (action.type === "set-block-url") scenes = this.followLink({ ...p, menu, scenes }, action.block, action.url);
+      menu = next;
+    }
+    // New parts, fewer parts or another kind: the formats are laid out again around what the owner placed.
+    if (structureKey(menu) !== structureKey(p.menu)) {
+      return { project: await this.relayout({ ...p, menu, scenes }, p.menu, p.formats, notes), refit: p.formats, relaid: p.formats, notes };
+    }
+    // A figure split across pages that gained or lost rows is dealt out again.
+    const ranged = Object.fromEntries(
+      Object.entries(scenes).map(([format, scene]) => {
+        const ops = rangeOps(scene, menu);
+        return [format, ops.length ? editScene(scene, ops, "ai", this.now()) : scene];
+      }),
+    );
+    return { project: await this.fitAll({ ...p, menu, scenes: ranged }, p.formats), refit: p.formats, relaid: [], notes };
   }
 
   /**
@@ -463,7 +528,7 @@ function resetOps(scene: Scene, nodeId: string): PatchOp[] {
 }
 
 /** Starts a project from a composed menu: one scene per format, with what the checker found. */
-export function newProject(args: { menu: MenuDocument; style: string; scenes: Record<string, Scene>; issues?: Record<string, ProjectIssue[]>; now?: Date }): Project {
+export function newProject(args: { menu: MenuDocument; style: string; scenes: Record<string, Scene>; issues?: Record<string, ProjectIssue[]>; source?: { text?: string; pages?: SourcePage[]; requests?: string[] }; now?: Date }): Project {
   const now = (args.now ?? new Date()).toISOString();
   return Project.parse({
     version: 1,
@@ -475,6 +540,7 @@ export function newProject(args: { menu: MenuDocument; style: string; scenes: Re
     scenes: args.scenes,
     issues: args.issues ?? {},
     dismissed: [],
+    source: { text: args.source?.text ?? "", pages: args.source?.pages ?? [], requests: args.source?.requests ?? [] },
     createdAt: now,
     updatedAt: now,
   });
