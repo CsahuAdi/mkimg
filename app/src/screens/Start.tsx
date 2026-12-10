@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api, type Meta } from '../api'
 import { blockStrings, KINDS, type Brief, type ContentKind } from '../engine'
 import { blockName, formatName } from '../describe'
@@ -12,8 +12,11 @@ const ANY_FORMATS = ['a4', 'instagram-post', 'instagram-story']
  * then checks what was read before any design.
  */
 export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: Brief) => void; onHome: () => void }) {
-  const [mode, setMode] = useState<'text' | 'sheet'>('text')
   const [text, setText] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [reading, setReading] = useState<string>()
+  const [readFrom, setReadFrom] = useState<{ name: string; detail: string; notes: string[] }>()
+  const [dropping, setDropping] = useState(false)
   const [chosen, setChosen] = useState<ContentKind | undefined>(props.kind)
   const kindMeta = props.meta.kinds.find((k) => k.id === chosen)
   const [formats, setFormats] = useState<string[]>(kindMeta?.defaultFormats ?? ANY_FORMATS)
@@ -39,7 +42,26 @@ export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: B
     }
   }
 
-  const loadSheet = async (file: File) => setText(await file.text())
+  // A file the owner has: its text goes in the box to check and correct, then "Read it" as usual.
+  const loadFile = async (file: File) => {
+    setReading(file.name)
+    setError(undefined)
+    setReadFrom(undefined)
+    try {
+      const read = await api.readDocument(file)
+      if (read.text) {
+        setText(read.text)
+        setBrief(undefined)
+      }
+      const how = read.via === 'model' ? 'read from a picture of the page' : read.type === 'pdf' ? 'copied from the PDF' : read.type === 'docx' ? 'copied from the Word file' : 'copied from the file'
+      const pages = read.pages && read.pages > 1 ? `, ${read.pages} pages` : ''
+      setReadFrom({ name: file.name, detail: read.photo ? 'a photo' : `${how}${pages}`, notes: read.notes })
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setReading(undefined)
+    }
+  }
 
   // Choosing a kind brings its usual formats, unless the owner has picked formats already.
   const pick = (kind: ContentKind | undefined) => {
@@ -79,26 +101,53 @@ export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: B
       </div>
 
       <div className="options">
-        <button className="option" aria-pressed={mode === 'text'} onClick={() => setMode('text')}>
+        <button className="option" aria-pressed={!reading} onClick={() => document.querySelector<HTMLTextAreaElement>('textarea.input')?.focus()}>
           <strong>Paste text</strong>
           <span className="faint">{kindMeta?.layout === 'list' ? 'A list with prices' : kindMeta ? 'What it should say, with any numbers' : 'A list with prices, or what the design should say'}</span>
         </button>
-        <button className="option" disabled title="Reading photos comes later in this phase">
-          <strong>Upload a photo</strong>
-          <span className="faint">Coming soon</span>
+        <button className="option" aria-pressed={Boolean(reading)} disabled={Boolean(reading)} onClick={() => fileInput.current?.click()}>
+          <strong>{reading ? 'Reading…' : 'Upload a file'}</strong>
+          <span className="faint">{reading ?? 'A PDF, a Word file, a photo of a printed menu or notice, or a CSV'}</span>
         </button>
-        <button className="option" aria-pressed={mode === 'sheet'} onClick={() => setMode('sheet')}>
-          <strong>Import a spreadsheet</strong>
-          <span className="faint">{chosen === 'chart' || chosen === 'stats' ? 'A CSV file with labels and numbers' : 'A CSV file with name and price columns'}</span>
-        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          hidden
+          accept=".pdf,.docx,.csv,.tsv,.txt,.md,image/jpeg,image/png,image/webp"
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file) loadFile(file)
+            e.target.value = ''
+          }}
+        />
       </div>
 
-      {mode === 'sheet' && (
-        <p style={{ marginBottom: 12 }}>
-          <input type="file" accept=".csv,.tsv,.txt" onChange={(e) => e.target.files?.[0] && loadSheet(e.target.files[0])} />
-        </p>
+      {readFrom && (
+        <div className="notice" style={{ marginBottom: 12 }}>
+          <strong>{readFrom.name}</strong>: {readFrom.detail}. {readFrom.detail === 'a photo' ? '' : 'Check it below and correct anything wrong, then read it.'}
+          {readFrom.notes.map((n) => (
+            <div key={n}>{n}</div>
+          ))}
+        </div>
       )}
-      <textarea className="input" rows={10} value={text} onChange={(e) => setText(e.target.value)} placeholder={kindMeta?.example ?? 'Paste a list with prices, what a poster should say, or the numbers to show.\n\nFor example:\nDiwali sale at Kala Kurti House\nFlat 30% off, 1 to 5 November'} />
+      <textarea
+        className={`input${dropping ? ' dropping' : ''}`}
+        rows={10}
+        value={text}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          setDropping(true)
+        }}
+        onDragLeave={() => setDropping(false)}
+        onDrop={(e) => {
+          const file = e.dataTransfer.files[0]
+          setDropping(false)
+          if (!file) return
+          e.preventDefault()
+          loadFile(file)
+        }}
+        onChange={(e) => setText(e.target.value)} placeholder={kindMeta?.example ?? 'Paste a list with prices, what a poster should say, or the numbers to show.\n\nFor example:\nDiwali sale at Kala Kurti House\nFlat 30% off, 1 to 5 November'} />
 
       <div style={{ margin: '24px 0 10px' }} className="label">
         Formats
@@ -124,6 +173,7 @@ export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: B
           {busy ? 'Reading…' : brief ? 'Read it again' : 'Read it'}
         </button>
         {!props.meta.ai && <span className="faint">Reading needs a Gemini key in engine/.env. You can still try a sample from the home screen.</span>}
+        {props.meta.ai && props.meta.search && <span className="faint">Ask for facts you don't have, such as "a chart of India's solar growth", and we look them up and credit the source.</span>}
       </div>
       {error && <div className="error" style={{ marginTop: 16 }}>{error}</div>}
 
@@ -131,7 +181,7 @@ export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: B
         <div className="card" style={{ marginTop: 28 }}>
           <h2>Here's what we found</h2>
           <p className="muted" style={{ marginBottom: 12 }}>
-            {kind!.name}, {brief.menu.title}
+            {kind!.name}, {heading(brief)}
             {dishes > 0 &&
               `: ${brief.menu.sectionOrder.length} ${brief.menu.sectionOrder.length === 1 ? 'section' : 'sections'} and ${dishes} ${dishes === 1 ? kind!.item.one : kind!.item.many}${unpriced.length ? `, ${dishes - unpriced.length} with prices` : ' with prices'}`}
             .
@@ -157,6 +207,23 @@ export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: B
               {q.question}
             </div>
           ))}
+          {brief.sources && brief.sources.length > 0 && (
+            <div className="found-row">
+              <span className="faint" style={{ width: 150 }}>
+                From the web
+              </span>
+              <span style={{ flex: 1 }}>
+                {brief.sources.map((s, i) => (
+                  <span key={s.url}>
+                    {i > 0 && ' · '}
+                    <a href={s.url} target="_blank" rel="noreferrer">
+                      {s.title}
+                    </a>
+                  </span>
+                ))}
+              </span>
+            </div>
+          )}
           {brief.assumptions.length > 0 && (
             <ul className="muted" style={{ margin: '12px 0 0', paddingLeft: 18, lineHeight: 1.6 }}>
               {brief.assumptions.map((a, i) => (
@@ -173,4 +240,12 @@ export function Start(props: { meta: Meta; kind?: ContentKind; onNext: (brief: B
       )}
     </Onboarding>
   )
+}
+
+/** What the brief is called: the business name, or for a poster with none, its headline. */
+function heading(brief: Brief): string {
+  const named = KINDS[brief.menu.kind].defaultTitle !== brief.menu.title
+  if (named) return brief.menu.title
+  const headline = brief.menu.blockOrder.map((id) => brief.menu.blocks[id]!).find((b) => b.type === 'text' && b.role === 'headline')
+  return headline && 'text' in headline ? (headline.text ?? brief.menu.title) : brief.menu.title
 }

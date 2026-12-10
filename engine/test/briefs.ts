@@ -48,6 +48,7 @@ export function draft(over: Partial<BriefDraft> = {}): BriefDraft {
     accentColor: null,
     menuUrl: null,
     writeDescriptions: false,
+    research: [],
     questions: [],
     assumptions: [],
     ...over,

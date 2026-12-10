@@ -42,7 +42,7 @@ function fakeClient(script: (call: Call) => unknown) {
 const ok = (value: unknown) => ({ text: JSON.stringify(value), candidates: [{ finishReason: "STOP" }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20 } });
 const apiError = (status: number, message: string) => Object.assign(new Error(message), { status });
 const Schema = z.object({ answer: z.string() });
-const chains = { brief: ["Gemini 3.8 Flash", "Gemini 3.5 Flash Lite"], plan: ["Gemini 3.8 Flash"], critique: ["Gemini 3.8 Flash"], fix: ["Gemini 3.8 Flash"] };
+const chains = { read: ["Gemini 3.8 Flash"], brief: ["Gemini 3.8 Flash", "Gemini 3.5 Flash Lite"], plan: ["Gemini 3.8 Flash"], critique: ["Gemini 3.8 Flash"], fix: ["Gemini 3.8 Flash"] };
 
 function model(script: (call: Call) => unknown) {
   const clock = fakeClock();

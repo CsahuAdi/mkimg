@@ -7,6 +7,8 @@ import { zipSync } from "fflate";
 import type { Browser } from "playwright";
 import * as z from "zod";
 import { parseBrief } from "../brief/parser";
+import { DocumentError, MAX_DOCUMENT_BYTES, readDocument } from "../brief/documents";
+import { SearchError, type SearchTool } from "../brief/search";
 import { STYLE_IDS, type Brief } from "../brief/schema";
 import { FORMAT_IDS, FORMATS } from "../compose/formats";
 import { launchBrowser } from "../export/export";
@@ -42,6 +44,8 @@ export interface ServerOptions {
   assetsDir?: string;
   /** Draws background images. Without one, backgrounds are the code-drawn patterns. */
   imageGenerator?: ImageGenerator;
+  /** Looks up public facts the owner asks to show but does not give. Without one, the brief asks for them. */
+  search?: SearchTool;
   /** Stands in for the network in stock searches (tests). */
   stockFetch?: StockFetch;
 }
@@ -112,6 +116,7 @@ export async function startServer(port: number, options: ServerOptions) {
         formats: FORMAT_IDS.map((id) => ({ id, name: FORMATS[id].name, unit: FORMATS[id].canvas.unit, role: FORMATS[id].role, maxPages: FORMATS[id].maxPages })),
         styles: Object.values(styles).map((s) => ({ id: s.id, name: s.name })),
         ai: Boolean(options.model),
+        search: Boolean(options.search),
         imageGeneration: Boolean(options.imageGenerator),
         patterns: PATTERN_IDS.map((id) => ({ id, name: PATTERN_NAMES[id] })),
         kinds: CONTENT_KINDS.map((id) => ({ id, name: KINDS[id].name, layout: KINDS[id].layout, tagline: KINDS[id].tagline, example: KINDS[id].example, defaultFormats: KINDS[id].defaultFormats })),
@@ -124,9 +129,23 @@ export async function startServer(port: number, options: ServerOptions) {
       async (req) => {
         if (!options.model) throw new HttpError(503, "No model is set up: add GEMINI_API_KEY to engine/.env");
         const { text, kind } = z.object({ text: z.string().trim().min(1).max(20_000), kind: z.enum(CONTENT_KINDS).optional() }).parse(await body(req));
-        const result = await parseBrief(options.model, text, kind ? { kind } : {});
+        const result = await parseBrief(options.model, text, { ...(kind ? { kind } : {}), ...(options.search ? { search: options.search } : {}) });
         if (!result.brief) throw new HttpError(422, "That could not be read. Try pasting it as plain lines, one item, date or figure per line.");
         return { brief: result.brief };
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/brief\/document$/,
+      async (req) => {
+        // A file the owner already has, read to text for them to check before the brief is read from it.
+        const name = (new URL(req.url!, "http://x").searchParams.get("name") ?? "").slice(0, 200);
+        const data = await rawBody(req, MAX_DOCUMENT_BYTES);
+        const read = await readDocument(data, name, options.model ? { model: options.model } : {});
+        if (!read.photo) return read;
+        // A photo with nothing to read is one to show: it goes to the library, for the photo slot.
+        const record = await assets.put(data, { source: "upload", licence: "user-owned", title: name.replace(/\.[a-z0-9]+$/i, "") || "Photo" });
+        return { ...read, notes: ["That looks like a photo to show, not text to read, so it is in your images. Add it from the photo panel once the design is made."], image: { ...record, asset: sceneAsset(record) } };
       },
     ],
     [
@@ -314,7 +333,7 @@ export async function startServer(port: number, options: ServerOptions) {
       await serveApp(res, path, options.appDir);
     } catch (err) {
       if (res.headersSent) return void res.end();
-      if (err instanceof HttpError || err instanceof AssetError) json(res, err.status, { error: err.message });
+      if (err instanceof HttpError || err instanceof AssetError || err instanceof DocumentError || err instanceof SearchError) json(res, err.status, { error: err.message });
       else if (err instanceof EditRejected) json(res, 400, { error: err.message, details: err.details });
       else if (err instanceof z.ZodError) json(res, 400, { error: "Bad request", details: err.issues });
       else if (isCredentialsError(err)) json(res, 401, { error: SIGN_IN_HELP });

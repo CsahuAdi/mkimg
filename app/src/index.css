@@ -200,3 +200,5 @@ p { margin: 0; }
 .focal { position: relative; display: block; width: 100%; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; cursor: crosshair; background: none; }
 .focal img { width: 100%; display: block; }
 .focal-dot { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1.5px var(--ink); pointer-events: none; }
+
+textarea.input.dropping { border-color: var(--blue); background: var(--info); }

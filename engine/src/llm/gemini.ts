@@ -18,10 +18,11 @@ import {
 /**
  * Which models each task tries, best first. When one is out of today's quota the next takes
  * over: the Flash models allow 20 requests a day on the free tier, the Flash Lite ones 500.
- * Override with GEMINI_MODEL (every task) or GEMINI_MODEL_BRIEF, _PLAN, _CRITIQUE, _FIX:
+ * Override with GEMINI_MODEL (every task) or GEMINI_MODEL_READ, _BRIEF, _PLAN, _CRITIQUE, _FIX:
  * a display name from ratelimits.md or a model id, several separated by commas.
  */
 export const DEFAULT_CHAINS: Record<Task, string[]> = {
+  read: ["Gemini 3.8 Flash", "Gemini 4 Hydrogen", "Gemini 3.6 Flash", "Gemini 3 Flash", "Gemini 3.5 Flash Lite", "Gemini 3.1 Flash Lite"],
   brief: ["Gemini 3.8 Flash", "Gemini 4 Hydrogen", "Gemini 3.6 Flash", "Gemini 3 Flash", "Gemini 3.5 Flash Lite", "Gemini 3.1 Flash Lite"],
   plan: ["Gemini 3.8 Flash", "Gemini 4 Hydrogen", "Gemini 3.6 Flash", "Gemini 3 Flash", "Gemini 3.5 Flash Lite", "Gemini 3.1 Flash Lite"],
   critique: ["Gemini 3.8 Flash", "Gemini 4 Hydrogen", "Gemini 3.6 Flash", "Gemini 3 Flash", "Gemini 3.5 Flash Lite", "Gemini 3.1 Flash Lite"],

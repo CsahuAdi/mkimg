@@ -57,6 +57,10 @@ export const BriefDraft = z.object({
   accentColor: z.string().nullable().describe("A brand colour the owner gave, as #RRGGBB; null if none"),
   menuUrl: z.string().nullable().describe("A URL for the full list online, only if the input gives one"),
   writeDescriptions: z.boolean().describe("True only if the owner explicitly asked for dish descriptions to be written"),
+  research: z
+    .array(z.string())
+    .default([])
+    .describe("Up to three web searches for public facts the owner asked to show but did not give; empty when the input has what the design needs"),
   questions: z.array(z.object({ topic: z.enum(["prices", "dishes", "details", "format", "other"]), question: z.string() })),
   assumptions: z.array(z.string()).describe("Defaults chosen instead of asking, in plain words for the owner"),
 });
@@ -74,6 +78,8 @@ export interface Brief {
   tone: string[];
   questions: BriefDraft["questions"];
   assumptions: string[];
+  /** Web pages the brief's facts came from, when the owner asked for facts they did not give. */
+  sources?: { title: string; url: string }[];
 }
 
 /** The section name the brief uses for dishes with no heading in the input. */

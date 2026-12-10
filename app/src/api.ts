@@ -16,6 +16,8 @@ export interface Meta {
   formats: { id: string; name: string; unit: 'mm' | 'px'; role: 'full-menu' | 'promo'; maxPages: number }[]
   styles: { id: string; name: string }[]
   ai: boolean
+  /** Whether facts the owner asks for but does not give can be looked up on the web. */
+  search: boolean
   kinds: { id: ContentKind; name: string; layout: 'list' | 'poster'; tagline: string; example: string; defaultFormats: string[] }[]
   samples: { id: string; kind: ContentKind; title: string }[]
   /** Whether an image model can draw backgrounds (the free tier cannot). */
@@ -33,6 +35,16 @@ export interface LibraryImage {
   title: string
   credit?: string
   asset: Asset
+}
+
+export interface ReadDocument {
+  text: string
+  via: 'pdf-text' | 'docx' | 'text' | 'model'
+  type: 'pdf' | 'docx' | 'text' | 'image'
+  pages?: number
+  photo?: boolean
+  notes: string[]
+  image?: LibraryImage
 }
 
 export interface StockResult {
@@ -74,6 +86,13 @@ export const api = {
   previews: (menu: Brief['menu'], format: string, menuUrl?: string) =>
     call<{ scenes: Record<string, Scene | null> }>('/api/previews', { body: { menu, format, ...(menuUrl ? { menuUrl } : {}) } }),
   exportUrl: (id: string) => `/api/projects/${id}/export.zip`,
+  /** A file the owner has (PDF, Word, CSV, a photo of a menu), read to text for them to check. */
+  readDocument: async (file: File) => {
+    const res = await fetch(`/api/brief/document?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new ApiError((data as { error?: string }).error ?? `That file could not be read (${res.status})`, res.status)
+    return data as ReadDocument
+  },
   library: () => call<{ assets: LibraryImage[] }>('/api/assets'),
   upload: async (file: File) => {
     const res = await fetch(`/api/assets?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file })

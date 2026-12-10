@@ -403,7 +403,9 @@ function posterSegments(ctx: BuildContext, opts: PosterOptions): { nodes: Record
 
   // The business name sits small at the top, unless it is the headline itself. A continued page
   // carries it as a running head, and leaves the headline and photo to the first page.
-  if (ctx.continued) {
+  if (doc.titleUnset) {
+    // No business was named: there is no name to print.
+  } else if (ctx.continued) {
     segments.push({ min: rowsFor("label", [doc.title]), want: rowsFor("label", [doc.title], { grow: true }), weight: 0, place: (rows) => (nodes.title = { type: "text", role: "label", bind: "content:/title", align, slot: slot(full, rows), valign: "end" }) });
   } else if (parts.headline && !sameText(doc.title, headlineText)) {
     segments.push({ min: rowsFor("label", [doc.title]), want: rowsFor("label", [doc.title], { grow: true }), weight: 0, place: (rows) => (nodes.title = { type: "text", role: "label", bind: "content:/title", align, slot: slot(full, rows), valign: "end" }) });

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { unzipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startServer } from "../src/server/server";
 
@@ -108,6 +108,21 @@ describe("images", () => {
     expect(after).not.toContain("credits.txt");
     expect(after).toContain("instagram-post.png");
   }, 120_000);
+
+  it("reads a Word file as text to check, and says what a photo needs", async () => {
+    const xml = `<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Chai</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>20</w:t></w:r></w:p></w:body></w:document>`;
+    const docx = zipSync({ "word/document.xml": strToU8(xml) });
+    const res = await fetch(`${base}/api/brief/document?name=menu.docx`, { method: "POST", body: docx });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ text: "Chai\t20", via: "docx" });
+    const created = await post("/api/projects/sample", { fixture: "jazz-night", formats: ["instagram-post"] });
+    const png = unzipSync(new Uint8Array(await (await fetch(`${base}/api/projects/${created.data.project.id}/export.zip`)).arrayBuffer()))["instagram-post.png"]!;
+    const photo = await fetch(`${base}/api/brief/document?name=menu.png`, { method: "POST", body: png });
+    expect(photo.status).toBe(503);
+    expect(((await photo.json()) as { error: string }).error).toMatch(/Gemini key/);
+    const old = await fetch(`${base}/api/brief/document?name=menu.doc`, { method: "POST", body: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0]) });
+    expect(old.status).toBe(415);
+  }, 60_000);
 
   it("offers patterns, and says plainly when no image model is set up", async () => {
     const meta = (await (await fetch(`${base}/api/meta`)).json()) as { patterns: { id: string }[]; imageGeneration: boolean };

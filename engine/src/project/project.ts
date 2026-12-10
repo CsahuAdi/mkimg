@@ -79,7 +79,7 @@ export function contentOps(menu: MenuDocument, action: ContentAction): PatchOp[]
     case "set-available":
       return [{ op: "replace", path: `/items/${action.item}/available`, value: action.available }];
     case "set-title":
-      return [{ op: "replace", path: "/title", value: action.title }];
+      return [{ op: "replace", path: "/title", value: action.title }, ...(menu.titleUnset ? [{ op: "remove" as const, path: "/titleUnset" }] : [])];
     case "set-block-text":
       if (!menu.blocks[action.block]) throw new EditRejected(`No line "${action.block}"`);
       return [{ op: "replace", path: `/blocks/${action.block}/text`, value: action.text }];

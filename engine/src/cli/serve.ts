@@ -3,6 +3,7 @@ import { loadEnv, ENGINE_ROOT } from "../llm/env";
 import { GeminiModel } from "../llm/gemini";
 import { startServer } from "../server/server";
 import { GeminiImageGenerator } from "../assets/generate";
+import { TavilySearch } from "../brief/search";
 
 /** Starts the editor's API (and the built app, if there is one). Usage: serve [port] */
 loadEnv();
@@ -13,11 +14,13 @@ const { browser } = await startServer(port, {
   appDir: join(ENGINE_ROOT, "..", "app", "dist"),
   fixturesDir: join(ENGINE_ROOT, "fixtures"),
   assetsDir: join(ENGINE_ROOT, "data", "assets"),
+  // Facts the owner asks for but does not give (a chart of public figures) are looked up on the web.
+  ...(process.env.TAVILY_API_KEY ? { search: new TavilySearch(process.env.TAVILY_API_KEY) } : {}),
   ...(hasKey ? { model: new GeminiModel() } : {}),
   // Image backgrounds need image quota, which the free tier does not have; set GEMINI_IMAGE_MODEL to turn them on.
   ...(hasKey && process.env.GEMINI_IMAGE_MODEL ? { imageGenerator: new GeminiImageGenerator((process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY)!) } : {}),
 });
-console.log(`Menu studio on http://localhost:${port}${hasKey ? "" : " (no GEMINI_API_KEY: sample menus only)"}`);
+console.log(`Menu studio on http://localhost:${port}${hasKey ? "" : " (no GEMINI_API_KEY: sample menus only)"}${process.env.TAVILY_API_KEY ? "" : " (no TAVILY_API_KEY: no web search)"}`);
 process.on("SIGINT", async () => {
   await browser.close();
   process.exit(0);

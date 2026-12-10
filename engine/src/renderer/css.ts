@@ -76,6 +76,8 @@ export function sceneCss(scene: Scene, style: StyleDefinition): string {
       (name) => `.ms-role-${name}{${roleCss(style.roles[name])}}`,
     ),
     `.ms-text{margin:0;overflow-wrap:break-word}`,
+    // Display type shrinks to fit a long word (the fitter sees the overflow); it never breaks one.
+    `.ms-role-display{overflow-wrap:normal}`,
     `.ms-tone-accent{color:var(--ms-accent)}.ms-tone-paper{color:var(--ms-paper)}`,
     `.ms-url{white-space:nowrap}`,
     // Indic and Arabic letters join into clusters; tracking pulls the clusters apart.

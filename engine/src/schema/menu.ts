@@ -95,6 +95,8 @@ export const MenuDocument = z
     kind: ContentKind.default("menu"),
     /** The business or organiser: a restaurant, salon, shop or event host. */
     title: z.string().min(1),
+    /** No business was named: the title is the kind's placeholder, for the editor only, and a poster does not print it. */
+    titleUnset: z.boolean().optional(),
     subtitle: z.string().min(1).optional(),
     /** ISO 4217 code, used for the currency symbol. */
     currency: z.string().length(3).default("INR"),
