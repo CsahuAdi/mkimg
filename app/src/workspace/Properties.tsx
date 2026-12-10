@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { assetUrl, type Meta } from '../api'
-import { nodeName } from '../describe'
-import { describeSnapped, getStyle, isBackgroundNode, patternSvg, storeId, svgDataUrl, type Asset, type EditorAction, type PatternId, type Project, type Rect, type Scene } from '../engine'
+import { LAYOUT_NAMES, nodeName } from '../describe'
+import { checkPlan, compositionsFor, defaultPlan, describeSnapped, getStyle, isBackgroundNode, kindOf, type CompositionId, patternSvg, storeId, svgDataUrl, type Asset, type EditorAction, type PatternId, type Project, type Rect, type Scene } from '../engine'
 import { ImagePicker } from './ImagePicker'
 
 /** What the AI may still change on each kind of element, beside what the owner has set. */
@@ -36,6 +36,8 @@ export function Properties(props: {
         </div>
         <p className="empty">Select something on the page to move it, resize it or see what it snapped to. Drag with Alt held to place it without snapping.</p>
         <div className="props">
+          <Layout project={props.project} scene={scene} act={props.act} />
+          <Colours project={props.project} scene={scene} act={props.act} />
           <Background meta={props.meta} project={props.project} scene={scene} act={props.act} />
         </div>
       </aside>
@@ -201,6 +203,86 @@ function Photo(props: { project: Project; scene: Scene; assetKey: string; box?: 
         </div>
       )}
       {id && asset && !picking && <Focal src={assetUrl(id)} focal={asset.focal} onChange={(focal) => props.act({ type: 'set-focal', key: 'hero', focal })} />}
+    </div>
+  )
+}
+
+/** This format's layout: the one the design chose, or one the owner picks, which later changes keep. */
+function Layout(props: { project: Project; scene: Scene; act: (a: EditorAction) => void }) {
+  const { scene } = props
+  const { menu, style } = props.project
+  const format = scene.format as 'a4'
+  const qr = Object.values(scene.nodes).find((n) => n.type === 'qr')
+  const qrUrl = qr?.type === 'qr' ? qr.url : undefined
+  // Only layouts that can hold this content: a photo band leaves no room for a chart, a band needs an offer.
+  const options = compositionsFor(format, style, kindOf(menu).layout).filter((composition) => {
+    try {
+      return checkPlan(menu, format, style, defaultPlan(menu, format, style, { composition, ...(qrUrl ? { qrUrl } : {}) }), qrUrl).length === 0
+    } catch {
+      return false
+    }
+  })
+  if (options.length < 2 && !scene.chosen?.composition) return null
+  return (
+    <div>
+      <div className="label" style={{ marginBottom: 8 }}>
+        Layout
+      </div>
+      <select
+        className="input"
+        value={scene.chosen?.composition ?? ''}
+        onChange={(e) => props.act({ type: 'set-layout', format: scene.format, composition: (e.target.value || null) as CompositionId | null })}
+      >
+        <option value="">Automatic</option>
+        {options.map((id) => (
+          <option key={id} value={id}>
+            {LAYOUT_NAMES[id] ?? id}
+          </option>
+        ))}
+      </select>
+      <p className="faint" style={{ fontSize: 12.5, marginTop: 6 }}>
+        For this format only. Elements you placed by hand stay where they are.
+      </p>
+    </div>
+  )
+}
+
+/** The page, text and accent colours of every format; the checks flag text that loses its contrast. */
+function Colours(props: { project: Project; scene: Scene; act: (a: EditorAction) => void }) {
+  const { scene } = props
+  const style = getStyle(scene.style.id)
+  const saved = { paper: style.palette.paper, ink: style.palette.ink, accent: style.palette.accent, ...scene.style.overrides }
+  const [draft, setDraft] = useState<Partial<typeof saved>>({})
+  // A colour picker reports every step of a drag: the change is sent once it settles.
+  useEffect(() => {
+    const changed = Object.entries(draft).filter(([k, v]) => v && v.toLowerCase() !== saved[k as keyof typeof saved].toLowerCase())
+    if (!changed.length) return
+    const t = setTimeout(() => {
+      props.act({ type: 'set-colours', ...Object.fromEntries(changed) })
+      setDraft({})
+    }, 450)
+    return () => clearTimeout(t)
+  }, [draft]) // eslint-disable-line react-hooks/exhaustive-deps
+  const names = { paper: 'Page', ink: 'Text', accent: 'Accent' } as const
+  const own = Object.keys(scene.style.overrides).length > 0
+  return (
+    <div>
+      <div className="label" style={{ marginBottom: 8 }}>
+        Colours
+      </div>
+      <div className="colours">
+        {(Object.keys(names) as (keyof typeof names)[]).map((k) => (
+          <label key={k}>
+            {names[k]}
+            <input type="color" value={draft[k] ?? saved[k]} onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value.toUpperCase() }))} />
+          </label>
+        ))}
+      </div>
+      {own && (
+        <button className="link" style={{ marginTop: 8, fontSize: 13 }} onClick={() => props.act({ type: 'set-colours', paper: null, ink: null, accent: null })}>
+          Back to the style's colours
+        </button>
+      )}
     </div>
   )
 }

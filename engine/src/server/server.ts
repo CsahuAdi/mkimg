@@ -197,8 +197,8 @@ export async function startServer(port: number, options: ServerOptions) {
       async (req, m) => {
         const e = await editorFor(m[1]!);
         const action = EditorAction.parse(await body(req));
-        const { refit, ms } = await e.apply(action);
-        return { ...view(e), refit, ms: Math.round(ms) };
+        const { refit, relaid, notes, ms } = await e.apply(action);
+        return { ...view(e), refit, relaid, notes, ms: Math.round(ms) };
       },
     ],
     [

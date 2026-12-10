@@ -10,7 +10,7 @@ import { Properties } from './Properties'
 
 export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () => void }) {
   const [view, setView] = useState(props.initial)
-  const [format, setFormat] = useState(props.initial.project.formats[0]!)
+  const [picked, setFormat] = useState(props.initial.project.formats[0]!)
   const [pageAt, setPage] = useState(0)
   const [selected, setSelected] = useState<string>()
   const [boxes, setBoxes] = useState<Record<string, Rect>>({})
@@ -25,6 +25,8 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
   const stage = useRef<HTMLDivElement>(null)
 
   const { project, issues } = view
+  // A format the owner removed (or an undo took away) falls back to the first.
+  const format = project.formats.includes(picked) ? picked : project.formats[0]!
   const scene = optimistic ?? project.scenes[format]!
   const pages = scene.pages ?? 1
   const pageIndex = Math.min(pageAt, pages - 1)
@@ -53,6 +55,13 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
       try {
         const next = await api.act(project.id, action)
         setView(next)
+        if (action.type === 'add-format' && next.project.formats.includes(action.format)) {
+          setFormat(action.format)
+          setPage(0)
+        }
+        if (next.notes?.length) say(next.notes.join('. '))
+        else if (action.type === 'add-format') say(`Added the ${formatName(action.format, next.project.menu.kind)}`)
+        else if (next.relaid?.length) say(next.relaid.length === 1 ? 'Laid out again' : `All ${next.relaid.length} formats laid out again`)
       } catch (err) {
         say((err as Error).message, true)
       } finally {
@@ -128,9 +137,34 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
             >
               {formatName(f, project.menu.kind)}
               {count(f) > 0 && <span className="dot" title={`${count(f)} to check`} />}
+              {project.formats.length > 1 && (
+                <span
+                  className="tab-close"
+                  role="button"
+                  title={`Remove the ${formatName(f, project.menu.kind)}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (confirm(`Remove the ${formatName(f, project.menu.kind)} from this project? Undo brings it back.`)) act({ type: 'remove-format', format: f })
+                  }}
+                >
+                  ×
+                </span>
+              )}
             </button>
           ))}
         </nav>
+        {props.meta.formats.some((f) => !project.formats.includes(f.id)) && (
+          <select className="btn btn-small add-format" value="" disabled={pending > 0} title="Add a format" onChange={(e) => e.target.value && act({ type: 'add-format', format: e.target.value as 'a4' })}>
+            <option value="">+ Format</option>
+            {props.meta.formats
+              .filter((f) => !project.formats.includes(f.id))
+              .map((f) => (
+                <option key={f.id} value={f.id}>
+                  {formatName(f.id, project.menu.kind)}
+                </option>
+              ))}
+          </select>
+        )}
         <span className="spacer" />
         {pending > 0 && <span className="busy">Saving…</span>}
         <button className="btn btn-icon" title="Undo (Ctrl+Z)" disabled={!view.canUndo} onClick={() => act({ type: 'undo' })}>

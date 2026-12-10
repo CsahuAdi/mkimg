@@ -8,11 +8,14 @@ import { fitScene } from "../fit/fitter";
 import { applySceneOps, editMenu, editScene, EditRejected } from "../patch/apply";
 import { FORMAT_IDS, FORMATS, formatId, type FormatId } from "../compose/formats";
 import { planScene } from "../plan/planner";
-import { Asset, Id, type ContentKind, type MenuDocument, type PatchOp, type Scene } from "../schema";
+import { checkPlan, COMPOSITION_IDS, compositionsFor, type CompositionId } from "../compose/compositions";
+import { defaultPlan } from "../compose/auto";
+import { formatLabel, kindOf } from "../kinds";
+import { Asset, HexColor, Id, type ContentKind, type MenuDocument, type PatchOp, type Scene } from "../schema";
 import { assetUrls, storeId, type AssetStore } from "../assets/store";
 import type { RenderInput, RenderOptions } from "../renderer";
 import { getStyle } from "../styles";
-import { ContentAction, contentOps, issueKey, Project, type ProjectIssue } from "./project";
+import { ContentAction, contentOps, issueKey, Project, structureKey, type ProjectIssue } from "./project";
 
 const Rect = z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() });
 
@@ -32,6 +35,13 @@ export const LayoutAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set-background"), asset: Asset.nullable(), wash: z.number().min(0).max(0.95).optional() }),
   /** A poster runs across this many pages (a carousel, slides, both sides): laid out again from its content. */
   z.object({ type: z.literal("set-pages"), format: z.string().min(1), pages: z.int().min(1).max(10) }),
+  /** One more format, laid out from the content with the project's look; or one fewer. */
+  z.object({ type: z.literal("add-format"), format: z.enum(FORMAT_IDS) }),
+  z.object({ type: z.literal("remove-format"), format: z.string().min(1) }),
+  /** The page, text and accent colours of every format, over the style's own; null goes back to the style's. */
+  z.object({ type: z.literal("set-colours"), paper: HexColor.nullable().optional(), ink: HexColor.nullable().optional(), accent: HexColor.nullable().optional() }),
+  /** One format's composition, which later layouts keep; null lets the layout choose again. */
+  z.object({ type: z.literal("set-layout"), format: z.string().min(1), composition: z.enum(COMPOSITION_IDS).nullable() }),
   z.object({ type: z.literal("dismiss-issue"), key: z.string().min(1) }),
   z.object({ type: z.literal("undo") }),
   z.object({ type: z.literal("redo") }),
@@ -41,12 +51,16 @@ export type LayoutAction = z.infer<typeof LayoutAction>;
 export const EditorAction = z.discriminatedUnion("type", [...ContentAction.options, ...LayoutAction.options]);
 export type EditorAction = z.infer<typeof EditorAction>;
 
-type Snapshot = Pick<Project, "menu" | "scenes" | "issues" | "style" | "dismissed">;
+type Snapshot = Pick<Project, "menu" | "scenes" | "issues" | "style" | "dismissed" | "formats">;
 
 export interface ActionResult {
   project: Project;
   /** Formats that were fitted again. */
   refit: string[];
+  /** Formats laid out again from their content (a subset of refit). */
+  relaid: string[];
+  /** What the owner should know about the result, such as a hand-placed element that went back to the layout. */
+  notes: string[];
   ms: number;
 }
 
@@ -90,7 +104,10 @@ export class ProjectEditor {
     const started = performance.now();
     const before = this.snapshot();
     let refit: string[] = [];
+    let relaid: string[] = [];
+    const notes: string[] = [];
     const p = this.project;
+    const result = (): ActionResult => ({ project: this.project, refit, relaid, notes, ms: performance.now() - started });
 
     switch (action.type) {
       case "undo":
@@ -101,11 +118,11 @@ export class ProjectEditor {
         if (!target) throw new EditRejected(`Nothing to ${action.type}`);
         to.push(before);
         await this.commit({ ...p, ...target });
-        return { project: this.project, refit, ms: performance.now() - started };
+        return result();
       }
       case "dismiss-issue": {
         await this.commit({ ...p, dismissed: [...new Set([...p.dismissed, action.key])] }, before);
-        return { project: this.project, refit, ms: performance.now() - started };
+        return result();
       }
       case "set-style": {
         const scenes = Object.fromEntries(
@@ -160,21 +177,67 @@ export class ProjectEditor {
         const format = action.format as FormatId;
         if (!FORMAT_IDS.includes(format)) throw new EditRejected(`Unknown format "${action.format}"`);
         if (action.pages > FORMATS[format].maxPages) throw new EditRejected(`${FORMATS[format].name} runs to at most ${FORMATS[format].maxPages} page(s)`);
-        const qrUrl = Object.values(scene.nodes).find((n) => n.type === "qr")?.url;
-        const { accent } = scene.style.overrides;
-        const style = scene.style.id as (typeof STYLE_IDS)[number];
-        const brief = { menu: p.menu, formats: p.formats as FormatId[], style, styleFromOwner: true, tone: [], questions: [], assumptions: [], ...(qrUrl ? { menuUrl: qrUrl } : {}), ...(accent ? { accentColor: accent } : {}) };
-        const result = await planScene({ browser: this.browser, brief, format, pages: action.pages });
-        if (!result.scene) throw new EditRejected(`No layout fits on ${action.pages} page(s)`);
-        // The owner's photo and colours carry over; the layout is new.
-        const hero = scene.assets.hero;
-        let laidOut: Scene = { ...result.scene, style: scene.style, history: scene.history, ...(hero && result.scene.assets.hero ? { assets: { ...result.scene.assets, hero } } : {}) };
-        // A background covers every page, the new ones too.
-        const bg = Object.values(scene.nodes).find((n) => n.type === "image" && n.asset === "background");
-        if (scene.assets.background && bg?.type === "image") laidOut = applySceneOps(laidOut, backgroundOps(laidOut, scene.assets.background, bg.wash ?? 0));
-        refit = [action.format];
-        const issues = { ...p.issues, [action.format]: result.issues.map((i) => ({ kind: i.kind, ...(i.nodeId ? { nodeId: i.nodeId } : {}), ...(i.itemId ? { itemId: i.itemId } : {}), detail: i.detail })) };
-        await this.commit({ ...p, scenes: { ...p.scenes, [action.format]: laidOut }, issues }, before);
+        const chosen = { ...scene.chosen, pages: action.pages };
+        const next = { ...p, scenes: { ...p.scenes, [format]: { ...scene, chosen } } };
+        relaid = refit = [format];
+        const laid = await this.relayout(next, p.menu, refit, notes);
+        if (!laid.scenes[format]) throw new EditRejected(`No layout fits on ${action.pages} page(s)`);
+        await this.commit(laid, before);
+        break;
+      }
+      case "set-layout": {
+        const scene = this.sceneOf(action.format);
+        const format = action.format as FormatId;
+        const { composition, ...rest } = scene.chosen ?? {};
+        if (action.composition) {
+          const allowed = compositionsFor(format, p.style, kindOf(p.menu).layout);
+          if (!allowed.includes(action.composition)) {
+            throw new EditRejected(`That layout is not available for this ${kindOf(p.menu).name.toLowerCase()} in this format and style; choose one of: ${allowed.join(", ")}`);
+          }
+          const qr = Object.values(scene.nodes).find((n) => n.type === "qr")?.url;
+          if (checkPlan(p.menu, format, p.style, defaultPlan(p.menu, format, p.style, { composition: action.composition, ...(qr ? { qrUrl: qr } : {}) }), qr).length) {
+            throw new EditRejected(`That layout does not suit this content on the ${formatLabel(p.menu.kind, format)}`);
+          }
+        }
+        const chosen = action.composition ? { ...rest, composition: action.composition } : rest;
+        const next = { ...p, scenes: { ...p.scenes, [format]: { ...scene, chosen } } };
+        relaid = refit = [format];
+        await this.commit(await this.relayout(next, p.menu, refit, notes, { strict: true }), before);
+        break;
+      }
+      case "add-format": {
+        if (p.scenes[action.format]) throw new EditRejected(`This project has a ${FORMATS[action.format].name} already`);
+        const template = p.scenes[p.formats[0]!]!;
+        // The new format starts from the project's look: colours, photo and background, not hand placements.
+        const seed: Scene = { ...template, format: action.format, nodes: {}, chosen: undefined, history: [] } as Scene;
+        const next = { ...p, formats: [...p.formats, action.format], scenes: { ...p.scenes, [action.format]: seed } };
+        relaid = refit = [action.format];
+        const laid = await this.relayout(next, p.menu, refit, notes, { strict: true });
+        await this.commit(laid, before);
+        break;
+      }
+      case "remove-format": {
+        this.sceneOf(action.format);
+        if (p.formats.length === 1) throw new EditRejected("A project keeps at least one format");
+        const { [action.format]: _scene, ...scenes } = p.scenes;
+        const { [action.format]: _issues, ...issues } = p.issues;
+        await this.commit({ ...p, formats: p.formats.filter((f) => f !== action.format), scenes, issues }, before);
+        break;
+      }
+      case "set-colours": {
+        const changes = { paper: action.paper, ink: action.ink, accent: action.accent };
+        const scenes = Object.fromEntries(
+          Object.entries(p.scenes).map(([format, scene]) => {
+            const overrides: Record<string, string> = { ...scene.style.overrides };
+            for (const [key, value] of Object.entries(changes)) {
+              if (value === null) delete overrides[key];
+              else if (value !== undefined) overrides[key] = value;
+            }
+            return [format, editScene(scene, [{ op: "replace", path: "/style/overrides", value: overrides }], "user", this.now())];
+          }),
+        );
+        refit = p.formats;
+        await this.commit(await this.fitAll({ ...p, scenes }, refit), before);
         break;
       }
       case "move-node":
@@ -189,6 +252,12 @@ export class ProjectEditor {
       default: {
         const menu = editMenu(p.menu, contentOps(p.menu, action), "user", this.now());
         refit = p.formats;
+        // New parts, fewer parts or another kind: the formats are laid out again around what the owner placed.
+        if (structureKey(menu) !== structureKey(p.menu)) {
+          relaid = p.formats;
+          await this.commit(await this.relayout({ ...p, menu }, p.menu, p.formats, notes), before);
+          break;
+        }
         const linked = action.type === "set-block-url" ? this.followLink(p, action.block, action.url) : p.scenes;
         // A figure split across pages that gained or lost rows is dealt out again.
         const scenes = Object.fromEntries(
@@ -200,7 +269,61 @@ export class ProjectEditor {
         await this.commit(await this.fitAll({ ...p, menu, scenes }, refit), before);
       }
     }
-    return { project: this.project, refit, ms: performance.now() - started };
+    return result();
+  }
+
+  /**
+   * Lays formats out again from the content, as a new design would be, then puts back what the
+   * owner set: the style and colours, the photo, the background, the layout and pages they chose,
+   * and every element they placed by hand that is still in the design. A format that no layout fits
+   * is dropped (strict: refused) and the owner is told.
+   */
+  private async relayout(p: Project, previous: MenuDocument, formats: string[], notes: string[], opts: { strict?: boolean } = {}): Promise<Project> {
+    const scenes = { ...p.scenes };
+    const issues = { ...p.issues };
+    const failed: string[] = [];
+    await Promise.all(
+      formats.map(async (format) => {
+        const old = scenes[format]!;
+        const qrUrl = qrUrlFor(old, previous, p.menu);
+        const { accent } = old.style.overrides;
+        const style = (STYLE_IDS as readonly string[]).includes(p.style) ? (p.style as (typeof STYLE_IDS)[number]) : "editorial-warm";
+        // A chosen composition from another style or kind is let go; the layout picks again.
+        const composition = old.chosen?.composition as CompositionId | undefined;
+        const suits = (c: CompositionId) =>
+          compositionsFor(format as FormatId, style, kindOf(p.menu).layout).includes(c) &&
+          checkPlan(p.menu, format as FormatId, style, defaultPlan(p.menu, format as FormatId, style, { composition: c, ...(qrUrl ? { qrUrl } : {}) }), qrUrl).length === 0;
+        const keep = composition && suits(composition) ? composition : undefined;
+        if (composition && !keep) notes.push(`The ${formatLabel(p.menu.kind, format as FormatId)} layout you chose does not suit this content; it was laid out afresh`);
+        const brief = { menu: p.menu, formats: p.formats as FormatId[], style, styleFromOwner: true, tone: [], questions: [], assumptions: [], ...(qrUrl ? { menuUrl: qrUrl } : {}), ...(accent ? { accentColor: accent } : {}) };
+        const pages = old.chosen?.pages && old.chosen.pages <= FORMATS[format as FormatId].maxPages ? old.chosen.pages : undefined;
+        const planned = await planScene({ browser: this.browser, brief, format: format as FormatId, ...(pages ? { pages } : {}), ...(keep ? { composition: keep } : {}) });
+        if (!planned.scene) {
+          failed.push(format);
+          return;
+        }
+        const chosen = { ...(keep ? { composition: keep } : {}), ...(pages ? { pages } : {}) };
+        const { scene, lost } = carryOver(old, planned.scene, Object.keys(chosen).length ? chosen : undefined);
+        if (lost.length) notes.push(`On the ${formatLabel(p.menu.kind, format as FormatId)}, ${lost.length === 1 ? "an element you placed by hand is" : `${lost.length} elements you placed by hand are`} back in the layout`);
+        scenes[format] = scene;
+        issues[format] = planned.issues.map((i) => ({ kind: i.kind, ...(i.nodeId ? { nodeId: i.nodeId } : {}), ...(i.itemId ? { itemId: i.itemId } : {}), detail: i.detail }));
+      }),
+    );
+    if (failed.length && (opts.strict || failed.length === p.formats.length)) {
+      throw new EditRejected(`No layout fits the ${failed.map((f) => formatLabel(p.menu.kind, f as FormatId)).join(" or ")} with this content`);
+    }
+    let next: Project = { ...p, scenes, issues };
+    if (failed.length) {
+      // A format that cannot hold the content is left out rather than shown broken.
+      for (const f of failed) {
+        delete next.scenes[f];
+        delete next.issues[f];
+      }
+      next = { ...next, formats: next.formats.filter((f) => !failed.includes(f)) };
+      notes.push(`No layout fits the ${failed.map((f) => formatLabel(p.menu.kind, f as FormatId)).join(" or ")} with this content, so it was removed; undo to get it back`);
+    }
+    // What was carried over (colours, hand placements, a background) is fitted with the rest.
+    return this.fitAll(next, formats.filter((f) => !failed.includes(f)));
   }
 
   /** QR codes that pointed at a call to action's old link point at the new one, or go with it. */
@@ -262,9 +385,48 @@ export class ProjectEditor {
   }
 
   private snapshot(): Snapshot {
-    const { menu, scenes, issues, style, dismissed } = this.project;
-    return structuredClone({ menu, scenes, issues, style, dismissed });
+    const { menu, scenes, issues, style, dismissed, formats } = this.project;
+    return structuredClone({ menu, scenes, issues, style, dismissed, formats });
   }
+}
+
+/**
+ * The QR code's link after an edit: a call to action's link, else the one the design had (an online
+ * menu), unless that one belonged to a call to action that has lost it.
+ */
+function qrUrlFor(scene: Scene, previous: MenuDocument, menu: MenuDocument): string | undefined {
+  const cta = Object.values(menu.blocks).find((b) => b.type === "cta" && b.url);
+  if (cta?.type === "cta") return cta.url;
+  const shown = Object.values(scene.nodes).find((n) => n.type === "qr")?.url;
+  const wasCta = Object.values(previous.blocks).some((b) => b.type === "cta" && b.url === shown);
+  return shown && !wasCta ? shown : undefined;
+}
+
+/**
+ * A fresh layout with what the owner set on the old one: style and colours, history, the photo,
+ * the background under its fade, and hand-placed elements that are still there on the same page.
+ * Lost: hand-placed elements that went back to the layout (their content is still shown).
+ */
+export function carryOver(old: Scene, fresh: Scene, chosen?: Scene["chosen"]): { scene: Scene; lost: string[] } {
+  let scene: Scene = { ...fresh, style: old.style, history: old.history, ...(chosen ? { chosen } : {}) };
+  if (!chosen) delete scene.chosen;
+  if (old.assets.hero && scene.assets.hero) scene = { ...scene, assets: { ...scene.assets, hero: old.assets.hero } };
+  const bg = Object.values(old.nodes).find((n) => n.type === "image" && n.asset === "background");
+  if (old.assets.background) scene = applySceneOps(scene, backgroundOps(scene, old.assets.background, bg?.type === "image" ? (bg.wash ?? 0) : 0));
+  const lost: string[] = [];
+  const nodes = { ...scene.nodes };
+  for (const [id, node] of Object.entries(old.nodes)) {
+    if (node.placement !== "manual" || !node.frame) continue;
+    const now = nodes[id];
+    const same = now && now.type === node.type && now.page === node.page && ("bind" in now ? now.bind : undefined) === ("bind" in node ? node.bind : undefined);
+    if (!same) {
+      // An element whose content went away goes with it; one still shown is back in the layout.
+      if (Object.values(nodes).some((n) => "bind" in n && "bind" in node && n.bind === node.bind)) lost.push(id);
+      continue;
+    }
+    nodes[id] = { ...now, placement: "manual", frame: node.frame, userSet: [...new Set([...now.userSet, ...node.userSet])], snapped: node.snapped } as typeof now;
+  }
+  return { scene: { ...scene, nodes }, lost };
 }
 
 function topLevel(scene: Scene, nodeId: string) {

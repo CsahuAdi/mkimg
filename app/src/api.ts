@@ -8,6 +8,10 @@ export interface ProjectView {
   canUndo: boolean
   canRedo: boolean
   refit?: string[]
+  /** Formats laid out again from their content. */
+  relaid?: string[]
+  /** What the owner should know about the result of an edit. */
+  notes?: string[]
   ms?: number
   failed?: string[]
 }

@@ -1,7 +1,7 @@
 import type { Browser } from "playwright";
 import type { Brief, StyleId } from "../brief/schema";
 import { balanceColumns, defaultPlan, promoSections } from "../compose/auto";
-import { buildScene, checkPlan, COMPOSITION_IDS, COMPOSITIONS, compositionsFor, HERO_SIZES, LayoutPlan } from "../compose/compositions";
+import { buildScene, checkPlan, COMPOSITION_IDS, COMPOSITIONS, compositionsFor, HERO_SIZES, LayoutPlan, type CompositionId } from "../compose/compositions";
 import { summarizeSections } from "../compose/content";
 import { listPagesNeeded, pagesNeeded } from "../compose/paginate";
 import { FORMATS, type FormatId } from "../compose/formats";
@@ -95,6 +95,8 @@ export async function planScene(args: {
   retries?: number;
   /** The owner chose how many pages: every plan tried runs to exactly that many. */
   pages?: number;
+  /** The owner chose the composition: every plan tried uses it. */
+  composition?: CompositionId;
 }): Promise<PlanResult> {
   const { browser, brief, format } = args;
   const styleId = args.style ?? brief.style;
@@ -104,7 +106,15 @@ export async function planScene(args: {
   const usage: Usage[] = [];
   const overrides = brief.accentColor ? { accent: brief.accentColor } : {};
 
-  const fixed = (plan: LayoutPlan): LayoutPlan => (args.pages ? { ...plan, pages: args.pages } : plan);
+  const fixed = (plan: LayoutPlan): LayoutPlan => {
+    let out = args.pages ? { ...plan, pages: args.pages } : plan;
+    if (args.composition && out.composition !== args.composition) {
+      // Another composition takes its own photo sizes; the chosen one's largest is the default.
+      const heroes = COMPOSITIONS[args.composition].heroes;
+      out = { ...out, composition: args.composition, hero: heroes.includes(out.hero) ? out.hero : heroes[0]! };
+    }
+    return out;
+  };
   const evaluate = async (plan: LayoutPlan): Promise<Evaluated> => {
     const errors = checkPlan(brief.menu, format, styleId, plan, brief.menuUrl);
     if (errors.length) return { errors, issues: [] };
@@ -173,7 +183,7 @@ ${JSON.stringify(plan)}
 
   // Rule-based ladder: the default plan, then lighter variants, until one fits.
   const seen = new Set<string>();
-  for (const proposed of fallbackPlans(brief, format, styleId)) {
+  for (const proposed of fallbackPlans(brief, format, styleId, args.composition)) {
     const plan = fixed(proposed);
     // With the page count fixed, the paged variants repeat the ones before them.
     const key = JSON.stringify({ ...plan, rationale: "" });
@@ -258,9 +268,9 @@ function severity(issues: Issue[]): number {
   return issues.reduce((n, i) => n + (LAYOUT_PROBLEMS.has(i.kind) ? 10 : 1), 0);
 }
 
-function* fallbackPlans(brief: Brief, format: FormatId, style: StyleId): Generator<LayoutPlan> {
+function* fallbackPlans(brief: Brief, format: FormatId, style: StyleId, composition?: CompositionId): Generator<LayoutPlan> {
   const menu = brief.menu;
-  const base = defaultPlan(menu, format, style, { qrUrl: brief.menuUrl });
+  const base = defaultPlan(menu, format, style, { qrUrl: brief.menuUrl, ...(composition ? { composition } : {}) });
   yield base;
   if (kindOf(menu).layout === "poster") {
     // Less to place: a smaller photo, then no photo, then no list, then no QR code.

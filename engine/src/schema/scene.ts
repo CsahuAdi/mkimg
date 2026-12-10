@@ -241,6 +241,8 @@ export const Scene = z
     canvas: Canvas,
     /** Pages in the sequence, each the canvas size: a carousel, slides, or both sides of a leaflet. */
     pages: z.int().min(1).max(10).default(1),
+    /** What the owner chose for this format's layout. Laying it out again, after a content change, keeps it. */
+    chosen: z.object({ composition: z.string().min(1).optional(), pages: z.int().min(1).max(10).optional() }).strict().optional(),
     style: StyleRef,
     assets: z.record(Id, Asset).default({}),
     nodes: z.record(Id, SceneNode),

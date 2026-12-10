@@ -40,6 +40,20 @@ export function blockName(block: MenuDocument['blocks'][string]): string {
   return { offer: 'Offer', when: 'Date and time', place: 'Place', cta: 'Call to action' }[block.type]
 }
 
+/** What the owner calls a layout. */
+export const LAYOUT_NAMES: Record<string, string> = {
+  'masthead-columns': 'Title across the top, columns below',
+  'offset-hero': 'Photo beside the first column',
+  'photo-corner': 'Round photo in the corner',
+  'text-only': 'Text only, in columns',
+  stacked: 'One centred column',
+  'post-hero': 'Photo band under the title',
+  'post-split': 'Round photo beside the title',
+  'poster-type': 'Type only, no photo',
+  'poster-band': 'Offer on a colour band',
+  'poster-photo': 'Photo under the headline',
+}
+
 /** What the owner calls a format, for this kind of design: "A4 menu", "A5 flyer". */
 export const formatName = (id: string, kind: ContentKind = 'menu') => formatLabel(kind, id as Parameters<typeof formatLabel>[1])
 

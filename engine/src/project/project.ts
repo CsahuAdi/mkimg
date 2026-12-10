@@ -1,7 +1,8 @@
 import * as z from "zod";
 import { slug } from "../brief/parser";
 import { EditRejected } from "../patch/apply";
-import { Block, Id, MenuDocument, PatchOp, Scene } from "../schema";
+import { KINDS } from "../kinds";
+import { Block, ContentKind, Id, MenuDocument, PatchOp, Scene } from "../schema";
 
 /** What the checker found on one format, as the editor shows it: flagged, never silently fixed. */
 export const ProjectIssue = z.object({
@@ -57,8 +58,29 @@ export const ContentAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set-block-text"), block: Id, text: z.string().trim().min(1) }),
   /** A call to action's link, which its QR codes follow; null removes the link and the QR codes. */
   z.object({ type: z.literal("set-block-url"), block: Id, url: z.url().nullable() }),
-  /** A whole block, for figures: a stat's number, a chart's rows, the steps, a table's cells. Its type stays. */
+  /**
+   * A whole block: a stat's number, a chart's rows, the steps, a table's cells. It may change type
+   * too (stats into a chart, a body line into fine print), which lays the design out again.
+   */
   z.object({ type: z.literal("set-block"), block: Id, value: Block }),
+  /** A new line or figure, after the given one (null: first; left out: last). */
+  z.object({ type: z.literal("add-block"), block: Block, after: Id.nullable().optional() }),
+  z.object({ type: z.literal("remove-block"), block: Id }),
+  /** A line or figure to a new place in the reading order, counted from 0. */
+  z.object({ type: z.literal("move-block"), block: Id, to: z.int().min(0) }),
+  /** What the project is: an offer poster becomes an event poster, a chart, a menu. */
+  z.object({ type: z.literal("set-kind"), kind: ContentKind }),
+  /** The short line under the name; null removes it. */
+  z.object({ type: z.literal("set-subtitle"), subtitle: z.string().trim().min(1).nullable() }),
+  /** Lines for the whole list: taxes, allergens, timings. Empty removes them. */
+  z.object({ type: z.literal("set-notes"), notes: z.array(z.string().trim().min(1)).max(8) }),
+  z.object({ type: z.literal("add-section"), name: z.string().trim().min(1), after: Id.nullable().optional() }),
+  z.object({ type: z.literal("rename-section"), section: Id, name: z.string().trim().min(1) }),
+  /** A section and every item in it. */
+  z.object({ type: z.literal("remove-section"), section: Id }),
+  z.object({ type: z.literal("move-section"), section: Id, to: z.int().min(0) }),
+  /** An item to another section (or another place in its own), at the given place or last. */
+  z.object({ type: z.literal("move-item"), item: Id, section: Id, to: z.int().min(0).optional() }),
 ]);
 export type ContentAction = z.infer<typeof ContentAction>;
 
@@ -93,13 +115,84 @@ export function contentOps(menu: MenuDocument, action: ContentAction): PatchOp[]
     case "set-block": {
       const block = menu.blocks[action.block];
       if (!block) throw new EditRejected(`No line "${action.block}"`);
-      if (!["stat", "chart", "steps", "table"].includes(block.type)) throw new EditRejected("Change a line's words with set-block-text, and a link with set-block-url");
-      if (block.type !== action.value.type) throw new EditRejected(`"${action.block}" is a ${block.type}; it cannot become a ${action.value.type}`);
-      const value = action.value;
-      if (value.type === "table" && value.rows.some((r) => r.length !== value.head.length)) {
-        throw new EditRejected("Every row needs one cell per column");
-      }
-      return [{ op: "replace", path: `/blocks/${action.block}`, value }];
+      checkBlock(action.value);
+      return [{ op: "replace", path: `/blocks/${action.block}`, value: action.value }];
+    }
+    case "add-block": {
+      checkBlock(action.block);
+      if (action.after && !menu.blocks[action.after]) throw new EditRejected(`No line "${action.after}"`);
+      if (kindOf(menu).layout === "list") throw new EditRejected(`A ${kindOf(menu).name.toLowerCase()} prints sections of items, not poster lines; make it a poster first`);
+      const id = freeId(blockRoot(action.block), menu.blocks);
+      const at = action.after === undefined ? menu.blockOrder.length : action.after === null ? 0 : menu.blockOrder.indexOf(action.after) + 1;
+      return [
+        { op: "add", path: `/blocks/${id}`, value: action.block },
+        { op: "add", path: `/blockOrder/${at}`, value: id },
+      ];
+    }
+    case "remove-block": {
+      if (!menu.blocks[action.block]) throw new EditRejected(`No line "${action.block}"`);
+      return [
+        { op: "remove", path: `/blockOrder/${menu.blockOrder.indexOf(action.block)}` },
+        { op: "remove", path: `/blocks/${action.block}` },
+      ];
+    }
+    case "move-block": {
+      const from = menu.blockOrder.indexOf(action.block);
+      if (from < 0) throw new EditRejected(`No line "${action.block}"`);
+      const to = Math.min(action.to, menu.blockOrder.length - 1);
+      return from === to ? [] : [{ op: "move", from: `/blockOrder/${from}`, path: `/blockOrder/${to}` }];
+    }
+    case "set-kind":
+      return kindOps(menu, action.kind);
+    case "set-subtitle":
+      if (action.subtitle === null) return menu.subtitle ? [{ op: "remove", path: "/subtitle" }] : [];
+      return [{ op: menu.subtitle ? "replace" : "add", path: "/subtitle", value: action.subtitle }];
+    case "set-notes":
+      return [{ op: "replace", path: "/notes", value: action.notes }];
+    case "add-section": {
+      if (action.after && !menu.sections[action.after]) throw new EditRejected(`No section "${action.after}"`);
+      if (kindOf(menu).layout === "poster" && menu.sectionOrder.length >= 3) throw new EditRejected("A poster shows a short list: three sections at most");
+      const id = freeId(slug(action.name) || "section", { ...menu.sections, ...menu.items });
+      const at = action.after === undefined ? menu.sectionOrder.length : action.after === null ? 0 : menu.sectionOrder.indexOf(action.after) + 1;
+      return [
+        { op: "add", path: `/sections/${id}`, value: { name: action.name, order: [] } },
+        { op: "add", path: `/sectionOrder/${at}`, value: id },
+      ];
+    }
+    case "rename-section": {
+      const section = menu.sections[action.section];
+      if (!section) throw new EditRejected(`No section "${action.section}"`);
+      // A heading the owner names is printed, even where the source gave none.
+      return [{ op: "replace", path: `/sections/${action.section}/name`, value: action.name }, ...(section.untitled ? [{ op: "remove" as const, path: `/sections/${action.section}/untitled` }] : [])];
+    }
+    case "remove-section": {
+      const section = menu.sections[action.section];
+      if (!section) throw new EditRejected(`No section "${action.section}"`);
+      if (kindOf(menu).layout === "list" && menu.sectionOrder.length === 1) throw new EditRejected(`A ${kindOf(menu).name.toLowerCase()} needs at least one section`);
+      return [
+        ...section.order.map((id) => ({ op: "remove" as const, path: `/items/${id}` })),
+        { op: "remove", path: `/sectionOrder/${menu.sectionOrder.indexOf(action.section)}` },
+        { op: "remove", path: `/sections/${action.section}` },
+      ];
+    }
+    case "move-section": {
+      const from = menu.sectionOrder.indexOf(action.section);
+      if (from < 0) throw new EditRejected(`No section "${action.section}"`);
+      const to = Math.min(action.to, menu.sectionOrder.length - 1);
+      return from === to ? [] : [{ op: "move", from: `/sectionOrder/${from}`, path: `/sectionOrder/${to}` }];
+    }
+    case "move-item": {
+      const target = menu.sections[action.section];
+      if (!target) throw new EditRejected(`No section "${action.section}"`);
+      const [fromId, from] = Object.entries(menu.sections).find(([, s]) => s.order.includes(action.item))!;
+      const fromAt = from.order.indexOf(action.item);
+      const size = fromId === action.section ? target.order.length - 1 : target.order.length;
+      const to = Math.min(action.to ?? size, size);
+      if (fromId === action.section && fromAt === to) return [];
+      return [
+        { op: "remove", path: `/sections/${fromId}/order/${fromAt}` },
+        { op: "add", path: `/sections/${action.section}/order/${to}`, value: action.item },
+      ];
     }
     case "add-dish": {
       const section = menu.sections[action.section];
@@ -121,4 +214,59 @@ export function contentOps(menu: MenuDocument, action: ContentAction): PatchOp[]
       ];
     }
   }
+}
+
+/** A block the schema allows but the editor cannot use. */
+function checkBlock(block: Block): void {
+  if (block.type === "table" && block.rows.some((r) => r.length !== block.head.length)) throw new EditRejected("Every row needs one cell per column");
+}
+
+const kindOf = (menu: MenuDocument) => KINDS[menu.kind];
+
+/** A block's id says what it is: "headline", "chart", "chart-2". */
+const blockRoot = (block: Block) => (block.type === "text" ? block.role : block.type);
+
+function freeId(root: string, taken: Record<string, unknown>): string {
+  let id = root;
+  for (let n = 2; taken[id]; n++) id = `${root}-${n}`;
+  return id;
+}
+
+/**
+ * A new kind keeps the content and changes what it is called and how it is laid out. A poster's
+ * lines cannot become a menu (a list prints only sections), and a placeholder name follows the kind.
+ */
+function kindOps(menu: MenuDocument, kind: ContentKind): PatchOp[] {
+  if (kind === menu.kind) return [];
+  const from = KINDS[menu.kind];
+  const to = KINDS[kind];
+  if (to.layout === "list") {
+    if (menu.blockOrder.length) throw new EditRejected(`A ${to.name.toLowerCase()} prints sections of items; remove the poster's lines and figures first, or keep it a poster`);
+    if (Object.keys(menu.items).length === 0) throw new EditRejected(`A ${to.name.toLowerCase()} needs items to list; add some first`);
+  }
+  const ops: PatchOp[] = [{ op: "replace", path: "/kind", value: kind }];
+  const placeholder = menu.titleUnset || menu.title === from.defaultTitle;
+  if (placeholder) {
+    ops.push({ op: "replace", path: "/title", value: to.defaultTitle });
+    // A poster with no name prints none; a list always prints its title.
+    if (to.layout === "poster" && !menu.titleUnset) ops.push({ op: "add", path: "/titleUnset", value: true });
+    if (to.layout === "list" && menu.titleUnset) ops.push({ op: "remove", path: "/titleUnset" });
+  }
+  return ops;
+}
+
+/**
+ * What the layout is built from: the kind, the parts in order, the sections that have items, and the optional lines.
+ * When an edit changes it, every format is laid out again; otherwise the text is fitted again in place.
+ */
+export function structureKey(menu: MenuDocument): string {
+  return JSON.stringify([
+    menu.kind,
+    menu.titleUnset ?? false,
+    menu.blockOrder.map((id) => [id, menu.blocks[id]!.type, menu.blocks[id]!.type === "text" ? (menu.blocks[id] as { role: string }).role : ""]),
+    // An empty section has no place in the layout until it gets an item, and loses it with its last.
+    menu.sectionOrder.map((id) => [id, menu.sections[id]!.order.some((item) => menu.items[item]?.available)]),
+    Boolean(menu.subtitle),
+    menu.notes.length > 0,
+  ]);
 }

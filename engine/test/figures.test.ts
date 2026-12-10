@@ -112,7 +112,7 @@ describe("figures lay out and check", () => {
     }
   }, 60_000);
 
-  it("edits a figure's data in every format, and keeps its type", async () => {
+  it("edits a figure's data in every format, and turns it into another figure", async () => {
     const menu = await load("festive-sales");
     const brief: Brief = { menu, formats: ["instagram-post"], style: "clean-modern", styleFromOwner: true, tone: [], questions: [], assumptions: [] };
     const scene = (await planScene({ browser, brief, format: "instagram-post" })).scene!;
@@ -124,7 +124,10 @@ describe("figures lay out and check", () => {
     const html = render(editor.project.menu, editor.project.scenes["instagram-post"]!);
     expect(html).toContain("December");
     expect(html.match(/class="ms-bar"/g)).toHaveLength(5);
-    await expect(editor.apply({ type: "set-block", block: "sales", value: { type: "stat", value: "900", text: "cakes" } })).rejects.toThrow(/chart/);
-    await expect(editor.apply({ type: "set-block", block: "headline", value: { type: "text", role: "headline", text: "Hi" } })).rejects.toThrow(/set-block-text/);
+    // Fitted in place while the type stays; laid out again when it changes.
+    const turned = await editor.apply({ type: "set-block", block: "sales", value: { type: "stat", value: "900", text: "cakes" } });
+    expect(turned.relaid).toEqual(["instagram-post"]);
+    expect(Object.values(turned.project.scenes["instagram-post"]!.nodes).some((n) => n.type === "stat" && n.bind === "content:/blocks/sales")).toBe(true);
+    expect(Object.values(turned.project.scenes["instagram-post"]!.nodes).some((n) => n.type === "chart")).toBe(false);
   }, 60_000);
 });
