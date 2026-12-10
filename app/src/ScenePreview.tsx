@@ -1,6 +1,6 @@
 import { forwardRef, useMemo } from 'react'
-import { fontImport } from './api'
-import { getStyle, renderScene, type MenuDocument, type Scene } from './engine'
+import { assetUrl, fontImport } from './api'
+import { getStyle, renderScene, storeId, type MenuDocument, type Scene } from './engine'
 
 export const MM_TO_PX = 96 / 25.4
 
@@ -13,7 +13,14 @@ export function pagePx(scene: Scene): { w: number; h: number; unitPx: number } {
 /** The scene as HTML, showing one page of a page sequence (the first by default). */
 export function sceneHtml(menu: MenuDocument, scene: Scene, page = 0): string {
   const style = getStyle(scene.style.id)
-  const html = renderScene({ menu, scene, style }, { fontCss: fontImport(style.id, JSON.stringify(menu.items)) })
+  const html = renderScene({ menu, scene, style }, {
+    fontCss: fontImport(style.id, JSON.stringify(menu.items)),
+    // Library images load from the engine, by full address: the iframe is a srcdoc page.
+    resolveAsset: (asset) => {
+      const id = storeId(asset.src)
+      return id ? new URL(assetUrl(id), location.href).href : undefined
+    },
+  })
   if (scene.pages <= 1) return html
   return html.replace('</head>', `<style>.ms-page:not([data-page="${page}"]){display:none}</style></head>`)
 }

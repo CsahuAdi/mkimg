@@ -18,13 +18,13 @@ We will build an AI design engine that composes menus, posters and promos from r
 
 Eight rules decide every design and engineering trade-off. If a feature breaks one, it needs a strong reason.
 
-1. **No generated pixels for text, faces or dishes.** Real photos, real fonts, real vector shapes. Generation is allowed later only for textures and patterns, and is off by default.
+1. **No generated pixels for text, faces, dishes or products.** Real photos, real fonts, real vector shapes for everything that says something. Generated backgrounds, textures, patterns and abstract mood images are allowed and on by default, because they show nothing the owner sells. Every generated image is stored as generated and is never placed where it would pass as the owner's dish, product, place or people.
 2. **The AI writes the scene; code writes the HTML.** The model never emits free-form markup. This keeps output consistent, checkable and editable.
 3. **Taste is a constraint, not a prompt.** Designer-built styles, curated font pairings, at most three colours, and a grid on every design. Gradients, drop shadows, emoji and centre-everything layouts are banned by default.
 4. **Content first.** Layout comes from how much content there is. A 40-item menu and an 8-item menu get different compositions.
 5. **Everything is editable, and every change is a patch.** AI fixes, AI edits and manual edits all modify the same scene the same way. What the user changes by hand is kept; redesigns work around it unless the user asks for a reset.
 6. **Verify before showing.** Every render is measured and checked. A generated design is fixed before the user first sees it, so it never shows overflowing text or unreadable contrast. After that, problems in the user's work are flagged for the user to decide, never changed silently.
-7. **Licensed assets only.** User uploads, brand kits, licensed stock APIs and public-domain sources. No scraped web images.
+7. **Licensed assets only.** User uploads, brand kits, licensed stock APIs, openly licensed and public-domain sources, and images the engine generates under principle 1. No scraped web images. Every asset keeps its source, licence and any credit the licence requires.
 8. **The design says only what the owner gave.** Names, prices, dates, figures and descriptions come from the user. Descriptions are left out unless the user supplies them or explicitly asks the AI to write them. Every number on the page, including every value in a chart, must trace back to the user's input.
 
 ## Product experience
@@ -223,7 +223,7 @@ Each component has one input and one output shape, so each can be built, tested 
 | Brief parser | Prompt, pasted menu text, photo of an old menu, uploads | Menu document + `canvas` + tone and brand fields | LLM with structured output | Menu text and format choice |
 | Style picker | Brief | `style` (ID + token overrides) | User picks from 3 previews, AI suggests | 3 to 5 designer-built styles |
 | Layout planner | Brief + style + manual nodes (kept as obstacles) | `nodes` with grid slots, no assets yet | LLM, checked against schema and style rules | Pick and adjust from 5 to 8 compositions per style |
-| Asset service | Image slots (subject, mood, aspect, palette) | `assets` records bound to nodes | Search APIs, ranking model, image tools | Uploads + 2 stock APIs, crop, background removal |
+| Asset service | Image slots (subject, mood, aspect, palette) | `assets` records bound to nodes | Search APIs, ranking model, image tools | Uploads, stock search, generated patterns and backgrounds, focal-point crop; background removal later |
 | Text fitter | Text slots + menu document | Type role and size limits per text node | Code using real font metrics | Shrink within range, reflow, flag |
 | Renderer | Scene | HTML/CSS with `data-node-id` on every element | Code (pure function) | CSS Grid, tokens as CSS variables |
 | Checker + fixer | Rendered page | Issue list tied to node IDs, then patches; measured boxes in the render cache | Code checks + vision model + LLM | Overflow, overlap, contrast, margins; 3 fix loops max |
@@ -236,7 +236,7 @@ Each component has one input and one output shape, so each can be built, tested 
 
 Turns whatever the user gives into a structured brief that matches the schema.
 
-- Inputs: free text ("A4 menu for my café, warm and minimal"), pasted menu text, a photo of an existing menu (read by a vision model), a CSV or spreadsheet.
+- Inputs: free text ("A4 menu for my café, warm and minimal"), pasted menu text, a CSV or spreadsheet, a PDF or Word document (its text is read; a scanned PDF is read like a photo), and photos of an existing menu, flyer or board (read by a vision model). Photos the owner means to show (dishes, the shop, a logo) go to the asset library instead of being read.
 - Pulls out format and size, every dish with its price or price variants and diet mark, menu-wide notes, tone words, brand colours and logo.
 - Asks at most two questions, and only when required content is missing (no prices, no format). Otherwise it picks sensible defaults and states them.
 - Never invents menu items, prices or descriptions. It keeps a dish description only when the user's input has one; the AI writes descriptions only when the user explicitly asks.
@@ -265,7 +265,9 @@ Chooses a composition from the style's grammar and turns it into grid slots.
 Fills each image slot with a real, licensed, well-cropped image.
 
 - Each slot query carries subject, mood, orientation, aspect ratio and target palette.
-- Sources, in priority order: user uploads, brand kit, licensed stock APIs.
+- Sources, in priority order: user uploads, brand kit, licensed and openly licensed stock (Openverse, which needs no key, is built; Pexels with a key comes next), then generated images.
+- Generated images, in two kinds. Patterns and textures (grain, dots, lines, waves) are drawn by code as vector art in the style's colours: free, instant and identical in every export. Abstract mood images and backgrounds come from an image model when one is configured, prompted for no text, no people, no food and no products.
+- A background sits behind every page of every format under a wash of the paper colour. Unless the owner sets the wash, each format gets the lightest wash under which every line of text passes the contrast check, measured over the real background.
 - Candidates are ranked by an image–text embedding for subject match, plus colour harmony with the palette.
 - Processing: crop around the focal point to the slot's aspect ratio, background removal for cutouts, colour grading or duotone to match the palette, and a resolution check against print size.
 - Every asset stores its source and licence for the user's records.

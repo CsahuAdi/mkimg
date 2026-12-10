@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { snapLines, snapRect, type Handle, type MenuDocument, type Rect, type Scene, type SnapLine } from '../engine'
+import { snapLines, snapRect, type Handle, type MenuDocument, type Rect, type Scene, type SnapLine, isBackgroundNode } from '../engine'
 import { pagePx, ScenePreview } from '../ScenePreview'
 
 interface Drag {
@@ -20,7 +20,8 @@ const SNAP_PX = 6
 /** Elements the owner can pick and move: the page's top-level nodes (a group moves its children with it). */
 export function topLevelIds(scene: Scene, page = 0): string[] {
   const grouped = new Set(Object.values(scene.nodes).flatMap((n) => (n.type === 'group' ? n.children : [])))
-  return Object.keys(scene.nodes).filter((id) => !grouped.has(id) && (scene.nodes[id]!.page ?? 0) === page)
+  // A background is picked from the page's properties, not by clicking: it would catch every click on empty paper.
+  return Object.keys(scene.nodes).filter((id) => !grouped.has(id) && (scene.nodes[id]!.page ?? 0) === page && !isBackgroundNode(scene.nodes[id]!))
 }
 
 export function Canvas(props: {

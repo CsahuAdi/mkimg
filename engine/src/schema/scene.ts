@@ -41,9 +41,12 @@ export const StyleRef = z.object({
 export type StyleRef = z.infer<typeof StyleRef>;
 
 export const Asset = z.object({
-  /** upload:<id>, brand:<id>, stock:<provider>:<id>, a URL, or placeholder:<label> while no photo exists. */
+  /**
+   * upload:<id>, brand:<id>, stock:<provider>:<id>, generated:<id> (an image model's), pattern:<name>
+   * (drawn by code in the style's colours), a URL, or placeholder:<label> while no photo exists.
+   */
   src: z.string().min(1),
-  licence: z.enum(["user-owned", "brand-kit", "stock", "public-domain", "placeholder"]),
+  licence: z.enum(["user-owned", "brand-kit", "stock", "public-domain", "generated", "placeholder"]),
   credit: z.string().min(1).optional(),
   focal: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]).default([0.5, 0.5]),
   ops: z.array(z.string().min(1)).default([]),
@@ -103,6 +106,8 @@ export const ImageNode = z.object({
   fit: z.enum(["cover", "contain"]).default("cover"),
   mask: z.enum(["none", "rounded", "circle"]).default("none"),
   alt: z.string().optional(),
+  /** A layer of the page colour over the image, 0 to 1: a background under text keeps its contrast. */
+  wash: z.number().min(0).max(1).optional(),
 });
 
 export const TextNode = z.object({

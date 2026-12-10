@@ -1,6 +1,6 @@
 import type { Browser } from "playwright";
 import { openScenePage, type Issue, type ScenePage } from "../export/export";
-import type { RenderInput } from "../renderer";
+import type { RenderInput, RenderOptions } from "../renderer";
 import { FORMATS } from "../compose/formats";
 import { kindOf } from "../kinds";
 import type { PatchOp, Scene } from "../schema";
@@ -30,6 +30,8 @@ export interface FitOptions {
    * comparing several candidates can skip them and check only the one it keeps.
    */
   fullCheck?: boolean;
+  /** Turns photos into image URLs, so contrast is checked against the real photo. */
+  resolveAsset?: RenderOptions["resolveAsset"];
 }
 
 export interface FitResult {
@@ -91,7 +93,7 @@ export async function fitScene(browser: Browser, input: RenderInput, options: Fi
   let scale = round(base);
   let spacing = 1;
 
-  const sp = await openScenePage(browser, input);
+  const sp = await openScenePage(browser, input, { resolveAsset: options.resolveAsset });
   try {
     const apply = () => applyState(sp, scale, spacing, state);
     const issuesOf = async (kinds: Set<Issue["kind"]>) => {

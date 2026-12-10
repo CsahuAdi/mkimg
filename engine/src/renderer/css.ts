@@ -60,7 +60,8 @@ export function sceneCss(scene: Scene, style: StyleDefinition): string {
     `--ms-rule:color-mix(in srgb,var(--ms-ink) 28%,var(--ms-paper));`,
     `--ms-placeholder:color-mix(in srgb,var(--ms-ink) 14%,var(--ms-paper));`,
     `--ms-font-display:${fontStack(style.fonts.display)};--ms-font-body:${fontStack(style.fonts.body)};`,
-    `position:relative;overflow:hidden;width:${num(canvas.w)}${u};height:${num(canvas.h)}${u};`,
+    // isolation: a background node (z below 0) stacks above the paper, not behind the page.
+    `position:relative;isolation:isolate;overflow:hidden;width:${num(canvas.w)}${u};height:${num(canvas.h)}${u};`,
     `background:var(--ms-paper);color:var(--ms-ink);font-family:var(--ms-font-body);`,
     `-webkit-print-color-adjust:exact;print-color-adjust:exact;font-kerning:normal;text-rendering:geometricPrecision}`,
     // A page sequence prints one page per sheet; on screen the pages stack.
@@ -82,6 +83,7 @@ export function sceneCss(scene: Scene, style: StyleDefinition): string {
     `.ms-align-center{text-align:center}.ms-align-end{text-align:end}`,
     // Images
     `.ms-image img{display:block;width:100%;height:100%}`,
+    `.ms-wash{position:absolute;inset:0;background:var(--ms-paper)}`,
     `.ms-mask-rounded{border-radius:${pt(4)}}`,
     // A circle stays round in any slot: the largest square that fits, aligned to the end.
     `.ms-mask-circle{container-type:size;display:flex;justify-content:flex-end;align-items:flex-start}`,

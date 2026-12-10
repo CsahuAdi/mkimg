@@ -249,6 +249,8 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
         </section>
 
         <Properties
+          meta={props.meta}
+          act={act}
           project={project}
           scene={scene}
           selected={selected}

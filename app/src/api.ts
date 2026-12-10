@@ -1,4 +1,4 @@
-import type { Brief, ContentKind, EditorAction, Project, ProjectIssue, Scene } from './engine'
+import type { Asset, Brief, ContentKind, EditorAction, Project, ProjectIssue, Scene } from './engine'
 
 export type OpenIssue = ProjectIssue & { key: string }
 
@@ -18,6 +18,32 @@ export interface Meta {
   ai: boolean
   kinds: { id: ContentKind; name: string; layout: 'list' | 'poster'; tagline: string; example: string; defaultFormats: string[] }[]
   samples: { id: string; kind: ContentKind; title: string }[]
+  /** Whether an image model can draw backgrounds (the free tier cannot). */
+  imageGeneration: boolean
+  patterns: { id: string; name: string }[]
+}
+
+/** An image in the library, with the scene asset that points at it. */
+export interface LibraryImage {
+  id: string
+  width: number
+  height: number
+  source: 'upload' | 'stock' | 'generated'
+  licence: string
+  title: string
+  credit?: string
+  asset: Asset
+}
+
+export interface StockResult {
+  id: string
+  title: string
+  thumbnail: string
+  width?: number
+  height?: number
+  creator?: string
+  licence: string
+  attribution: string
 }
 
 export class ApiError extends Error {
@@ -48,7 +74,20 @@ export const api = {
   previews: (menu: Brief['menu'], format: string, menuUrl?: string) =>
     call<{ scenes: Record<string, Scene | null> }>('/api/previews', { body: { menu, format, ...(menuUrl ? { menuUrl } : {}) } }),
   exportUrl: (id: string) => `/api/projects/${id}/export.zip`,
+  library: () => call<{ assets: LibraryImage[] }>('/api/assets'),
+  upload: async (file: File) => {
+    const res = await fetch(`/api/assets?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new ApiError((data as { error?: string }).error ?? `Upload failed (${res.status})`, res.status)
+    return data as LibraryImage
+  },
+  stock: (q: string, aspect?: 'wide' | 'tall' | 'square') => call<{ results: StockResult[] }>(`/api/stock?q=${encodeURIComponent(q)}${aspect ? `&aspect=${aspect}` : ''}`),
+  importStock: (id: string) => call<LibraryImage>('/api/stock/import', { body: { id } }),
+  generate: (project: string, prompt: string) => call<LibraryImage>('/api/generate', { body: { project, prompt } }),
 }
+
+/** Where the app loads a library image from: the engine serves it by id. */
+export const assetUrl = (id: string) => `/api/assets/${id}`
 
 /** The font stylesheet a style needs, served by the engine: @import'ed into the scene's own CSS. */
 export const fontImport = (style: string, text: string) =>

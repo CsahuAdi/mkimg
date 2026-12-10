@@ -2,6 +2,7 @@ import type { Asset, Block, Item, MenuDocument, NodeOf, Scene, SceneNode, Sectio
 import type { StyleDefinition } from "../styles";
 import { pt, sceneCss } from "./css";
 import { qrSvg } from "./qr";
+import { isPatternId, patternSvg, svgDataUrl } from "../assets/patterns";
 import { escapeHtml, formatAmount, num, resolveBinding } from "./util";
 
 export interface RenderOptions {
@@ -235,13 +236,23 @@ function attrs(id: string, node: SceneNode, style: string): string {
 
 function renderImage(ctx: Ctx, node: NodeOf<"image">): string {
   const asset = ctx.scene.assets[node.asset]!;
+  const wash = node.wash ? `<span class="ms-wash" style="opacity:${num(node.wash)}"></span>` : "";
+  // A pattern is drawn here, from the scene's own colours, so it needs no asset store.
+  const pattern = asset.src.startsWith("pattern:") ? asset.src.slice("pattern:".length) : undefined;
+  if (pattern && isPatternId(pattern)) {
+    const { canvas } = ctx.scene;
+    const k = canvas.unit === "mm" ? 96 / 25.4 : 1;
+    const palette = { ...ctx.style.palette, ...ctx.scene.style.overrides };
+    const svg = patternSvg(pattern, { paper: palette.paper, ink: palette.ink, accent: palette.accent }, canvas.w * k, canvas.h * k);
+    return `<img src="${svgDataUrl(svg)}" alt="" data-vector style="object-fit:cover">${wash}`;
+  }
   const url = asset.src.startsWith("placeholder:") ? undefined : ctx.options.resolveAsset?.(asset, node.asset);
   if (!url) {
     const label = asset.src.startsWith("placeholder:") ? asset.src.slice("placeholder:".length) : `Missing image: ${node.asset}`;
     return `<div class="ms-placeholder" role="img" aria-label="${escapeHtml(node.alt ?? label)}"><span>${escapeHtml(label)}</span></div>`;
   }
   const [fx, fy] = asset.focal;
-  return `<img src="${escapeHtml(url)}" alt="${escapeHtml(node.alt ?? "")}" style="object-fit:${node.fit};object-position:${num(fx * 100)}% ${num(fy * 100)}%">`;
+  return `<img src="${escapeHtml(url)}" alt="${escapeHtml(node.alt ?? "")}" style="object-fit:${node.fit};object-position:${num(fx * 100)}% ${num(fy * 100)}%">${wash}`;
 }
 
 function renderItemList(ctx: Ctx, node: NodeOf<"item-list">): string {

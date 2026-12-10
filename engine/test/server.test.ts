@@ -79,3 +79,42 @@ describe("editor API", () => {
     expect(brief.data.error).toMatch(/GEMINI_API_KEY/);
   }, 60_000);
 });
+
+describe("images", () => {
+  it("uploads a photo, serves it back, and puts it behind a design", async () => {
+    // A real PNG: the export of a sample, so no image file is needed in the repo.
+    const created = await post("/api/projects/sample", { fixture: "diwali-sale", formats: ["instagram-post"] });
+    const id = created.data.project.id as string;
+    const zip = unzipSync(new Uint8Array(await (await fetch(`${base}/api/projects/${id}/export.zip`)).arrayBuffer()));
+    const png = zip["instagram-post.png"]!;
+
+    const notImage = await fetch(`${base}/api/assets`, { method: "POST", body: "hello" });
+    expect(notImage.status).toBe(415);
+    const up = await fetch(`${base}/api/assets?name=shopfront.png`, { method: "POST", headers: { "content-type": "image/png" }, body: png });
+    expect(up.status).toBe(200);
+    const record = (await up.json()) as { id: string; title: string; width: number; asset: { src: string } };
+    expect(record).toMatchObject({ title: "shopfront", width: 2160, asset: { src: `upload:${record.id}` } });
+    const served = await fetch(`${base}/api/assets/${record.id}`);
+    expect(served.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await served.arrayBuffer()).length).toBe(png.length);
+    const list = (await (await fetch(`${base}/api/assets`)).json()) as { assets: { id: string }[] };
+    expect(list.assets.map((a) => a.id)).toContain(record.id);
+
+    const bg = await post(`/api/projects/${id}/actions`, { type: "set-background", asset: record.asset });
+    expect(bg.status).toBe(200);
+    expect(bg.data.project.scenes["instagram-post"].assets.background.src).toBe(`upload:${record.id}`);
+    // The owner's own photo needs no credit, so the zip has none.
+    const after = Object.keys(unzipSync(new Uint8Array(await (await fetch(`${base}/api/projects/${id}/export.zip`)).arrayBuffer())));
+    expect(after).not.toContain("credits.txt");
+    expect(after).toContain("instagram-post.png");
+  }, 120_000);
+
+  it("offers patterns, and says plainly when no image model is set up", async () => {
+    const meta = (await (await fetch(`${base}/api/meta`)).json()) as { patterns: { id: string }[]; imageGeneration: boolean };
+    expect(meta.patterns.map((p) => p.id)).toContain("arches");
+    expect(meta.imageGeneration).toBe(false);
+    const gen = await post("/api/generate", { prompt: "warm plaster", project: "x" });
+    expect(gen.status).toBe(503);
+    expect(gen.data.error).toMatch(/patterns still work/);
+  });
+});

@@ -99,6 +99,8 @@ function resolutionInPage(unitScale: number) {
   const issues: { kind: string; nodeId?: string; detail: string }[] = [];
   for (const img of Array.from(document.querySelectorAll<HTMLImageElement>(".ms-page img"))) {
     if (!img.naturalWidth || !img.naturalHeight) continue;
+    // Drawn patterns are vector: they print sharp at any size.
+    if (img.hasAttribute("data-vector")) continue;
     const r = img.getBoundingClientRect();
     // object-fit: cover scales the image to the larger of the two ratios.
     const cssPerImagePx = Math.max(r.width / img.naturalWidth, r.height / img.naturalHeight);

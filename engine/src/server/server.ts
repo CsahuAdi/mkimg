@@ -21,6 +21,10 @@ import { EditorAction, exportProject, newProject, openIssues, ProjectEditor, Pro
 import type { ProjectIssue } from "../project/project";
 import { loadMenu } from "../fixtures/load";
 import { KINDS, kindOf } from "../kinds";
+import { AssetError, AssetStore, MAX_ASSET_BYTES, sceneAsset, sniffImage } from "../assets/store";
+import { importStock, searchStock, type StockFetch } from "../assets/stock";
+import { generateBackground, type ImageGenerator } from "../assets/generate";
+import { PATTERN_IDS, PATTERN_NAMES } from "../assets/patterns";
 
 /** Sample designs the home screen offers, one or more per kind, so the app can be tried with no AI. */
 const SAMPLES = ["spice-route", "corner-kettle", "tandoor-lane", "glow-salon", "diwali-sale", "jazz-night", "new-hours", "exam-results", "festive-sales", "vaccine-camp", "annapurna"] as const;
@@ -34,7 +38,17 @@ export interface ServerOptions {
   model?: StructuredModel;
   fixturesDir?: string;
   browser?: Browser;
+  /** The image library: uploads, stock copies and generated backgrounds. Defaults to "assets" inside dataDir. */
+  assetsDir?: string;
+  /** Draws background images. Without one, backgrounds are the code-drawn patterns. */
+  imageGenerator?: ImageGenerator;
+  /** Stands in for the network in stock searches (tests). */
+  stockFetch?: StockFetch;
 }
+
+/** The aspect ratios an image model draws, and the one nearest a canvas. */
+const ASPECTS = { "1:1": 1, "4:5": 0.8, "3:4": 0.75, "9:16": 0.5625, "16:9": 16 / 9 } as const;
+const nearestAspect = (ratio: number) => (Object.entries(ASPECTS) as [keyof typeof ASPECTS, number][]).sort((a, b) => Math.abs(Math.log(a[1] / ratio)) - Math.abs(Math.log(b[1] / ratio)))[0]![0];
 
 const CreateProject = z.object({
   menu: MenuDocument,
@@ -61,6 +75,7 @@ const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".j
 export async function startServer(port: number, options: ServerOptions) {
   const browser = options.browser ?? (await launchBrowser());
   const store = new ProjectStore(options.dataDir);
+  const assets = new AssetStore(options.assetsDir ?? join(options.dataDir, "assets"));
   const editors = new Map<string, ProjectEditor>();
   const fontCache = new Map<string, string>();
 
@@ -70,7 +85,7 @@ export async function startServer(port: number, options: ServerOptions) {
       const project = await store.get(id).catch(() => {
         throw new HttpError(404, `No project "${id}"`);
       });
-      e = new ProjectEditor(browser, project, (p) => store.save(p));
+      e = new ProjectEditor(browser, project, (p) => store.save(p), assets);
       editors.set(id, e);
     }
     return e;
@@ -97,6 +112,8 @@ export async function startServer(port: number, options: ServerOptions) {
         formats: FORMAT_IDS.map((id) => ({ id, name: FORMATS[id].name, unit: FORMATS[id].canvas.unit, role: FORMATS[id].role, maxPages: FORMATS[id].maxPages })),
         styles: Object.values(styles).map((s) => ({ id: s.id, name: s.name })),
         ai: Boolean(options.model),
+        imageGeneration: Boolean(options.imageGenerator),
+        patterns: PATTERN_IDS.map((id) => ({ id, name: PATTERN_NAMES[id] })),
         kinds: CONTENT_KINDS.map((id) => ({ id, name: KINDS[id].name, layout: KINDS[id].layout, tagline: KINDS[id].tagline, example: KINDS[id].example, defaultFormats: KINDS[id].defaultFormats })),
         samples: await samples(),
       }),
@@ -172,9 +189,10 @@ export async function startServer(port: number, options: ServerOptions) {
         const e = await editorFor(m[1]!);
         const dir = await mkdtemp(join(tmpdir(), "menu-export-"));
         try {
-          const results = await exportProject(browser, e.project, dir);
+          const results = await exportProject(browser, e.project, dir, assets);
           const files: Record<string, [Uint8Array, { level: 0 }]> = {};
           for (const r of results) for (const f of r.files) files[basename(f)] = [await readFile(f), { level: 0 }];
+          if (existsSync(join(dir, "credits.txt"))) files["credits.txt"] = [await readFile(join(dir, "credits.txt")), { level: 0 }];
           const zip = zipSync(files);
           res.writeHead(200, { "content-type": "application/zip", "content-disposition": `attachment; filename="${e.project.id}.zip"`, "content-length": zip.length });
           res.end(zip);
@@ -182,6 +200,64 @@ export async function startServer(port: number, options: ServerOptions) {
           await rm(dir, { recursive: true, force: true });
         }
         return undefined;
+      },
+    ],
+    ["GET", /^\/api\/assets$/, async () => ({ assets: (await assets.list()).map((record) => ({ ...record, asset: sceneAsset(record) })) })],
+    [
+      "POST",
+      /^\/api\/assets$/,
+      async (req) => {
+        // An upload is the raw file; its name, if any, comes in the query.
+        const data = await rawBody(req, MAX_ASSET_BYTES);
+        if (!sniffImage(data)) throw new HttpError(415, "That file is not a JPEG, PNG, WebP or GIF image");
+        const title = (new URL(req.url!, "http://x").searchParams.get("name") ?? "Upload").replace(/\.[a-z0-9]+$/i, "").slice(0, 200) || "Upload";
+        const record = await assets.put(data, { source: "upload", licence: "user-owned", title });
+        return { ...record, asset: sceneAsset(record) };
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/assets\/([a-z0-9-]+)$/,
+      async (_req, m, res) => {
+        const { record, data } = await assets.read(m[1]!).catch(() => {
+          throw new HttpError(404, "No such image");
+        });
+        // Library images never change: an edit makes a new one.
+        res.writeHead(200, { "content-type": record.mime, "content-length": data.length, "cache-control": "private, max-age=31536000, immutable" });
+        res.end(data);
+        return undefined;
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/stock$/,
+      async (req) => {
+        const q = new URL(req.url!, "http://x").searchParams;
+        const aspect = z.enum(["wide", "tall", "square"]).optional().parse(q.get("aspect") ?? undefined);
+        return { results: await searchStock(q.get("q") ?? "", { ...(aspect ? { aspect } : {}), ...(options.stockFetch ? { fetch: options.stockFetch } : {}) }) };
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/stock\/import$/,
+      async (req) => {
+        const { id } = z.object({ id: z.string() }).parse(await body(req));
+        const record = await importStock(assets, id, options.stockFetch ? { fetch: options.stockFetch } : {});
+        return { ...record, asset: sceneAsset(record) };
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/generate$/,
+      async (req) => {
+        if (!options.imageGenerator) throw new HttpError(503, "No image model is set up. Code-drawn patterns still work; image backgrounds need GEMINI_API_KEY with image quota.");
+        const { prompt, project } = z.object({ prompt: z.string().trim().min(1).max(500), project: z.string() }).parse(await body(req));
+        const p = (await editorFor(project)).project;
+        const style = getStyle(p.style);
+        const first = p.scenes[p.formats[0]!]!;
+        const palette = { ...style.palette, ...first.style.overrides };
+        const record = await generateBackground(assets, options.imageGenerator, prompt, { paper: palette.paper, ink: palette.ink, accent: palette.accent }, nearestAspect(first.canvas.w / first.canvas.h));
+        return { ...record, asset: sceneAsset(record) };
       },
     ],
     [
@@ -218,7 +294,7 @@ export async function startServer(port: number, options: ServerOptions) {
     if (Object.keys(scenes).length === 0) throw new HttpError(422, "No format could be laid out");
     const project = newProject({ menu: brief.menu, style: brief.style, scenes, issues });
     await store.save(project);
-    const e = new ProjectEditor(browser, project, (p) => store.save(p));
+    const e = new ProjectEditor(browser, project, (p) => store.save(p), assets);
     editors.set(project.id, e);
     return { ...view(e), failed };
   }
@@ -238,7 +314,7 @@ export async function startServer(port: number, options: ServerOptions) {
       await serveApp(res, path, options.appDir);
     } catch (err) {
       if (res.headersSent) return void res.end();
-      if (err instanceof HttpError) json(res, err.status, { error: err.message });
+      if (err instanceof HttpError || err instanceof AssetError) json(res, err.status, { error: err.message });
       else if (err instanceof EditRejected) json(res, 400, { error: err.message, details: err.details });
       else if (err instanceof z.ZodError) json(res, 400, { error: "Bad request", details: err.issues });
       else if (isCredentialsError(err)) json(res, 401, { error: SIGN_IN_HELP });
@@ -275,6 +351,21 @@ async function body(req: IncomingMessage): Promise<unknown> {
   } catch {
     throw new HttpError(400, "The request body is not JSON");
   }
+}
+
+/** A request body as bytes, for uploads. */
+async function rawBody(req: IncomingMessage, limit: number): Promise<Uint8Array> {
+  const declared = Number(req.headers["content-length"] ?? 0);
+  if (declared > limit) throw new HttpError(413, `That file is over ${Math.round(limit / 1048576)} MB`);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > limit) throw new HttpError(413, `That file is over ${Math.round(limit / 1048576)} MB`);
+    chunks.push(chunk as Buffer);
+  }
+  if (size === 0) throw new HttpError(400, "No file was sent");
+  return new Uint8Array(Buffer.concat(chunks));
 }
 
 function json(res: ServerResponse, status: number, data: unknown) {
