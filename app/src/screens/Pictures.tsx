@@ -144,6 +144,8 @@ export function Pictures(props: { meta: Meta; brief: Brief; style: string; ai: b
       <p className="faint picture-rules">
         Stock photos are openly licensed and credited when their licence asks. Generated pictures show scenes and moods only, never your products, people or words, and are marked as generated.
         {!props.meta.imageGeneration && ' Generating needs an image model set up on the engine.'}
+        {props.meta.imageGeneration && ' When no stock photo passes the AI\'s look, one is drawn instead.'}
+        {props.meta.imageUsage?.exhausted && ' Today\'s drawing allowance is used up, so "Generate" finds a stock photo instead.'}
       </p>
       {busy && <p className="muted">{WORKING[busy]}</p>}
 

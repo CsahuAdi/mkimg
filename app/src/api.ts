@@ -34,9 +34,28 @@ export interface Meta {
   search: boolean
   kinds: { id: ContentKind; name: string; layout: 'list' | 'poster'; tagline: string; example: string; defaultFormats: string[] }[]
   samples: { id: string; kind: ContentKind; title: string }[]
-  /** Whether an image model can draw backgrounds (the free tier cannot). */
+  /** Whether an image model can draw pictures and backgrounds. */
   imageGeneration: boolean
+  /** How much of today's free drawing allowance is used. */
+  imageUsage?: ImageUsage
   patterns: { id: string; name: string }[]
+}
+
+/** Today's drawing allowance: about perDay pictures, back at resetsAt (midnight UTC). */
+export interface ImageUsage {
+  used: number
+  perDay: number
+  exhausted: boolean
+  resetsAt: string
+}
+
+/** The allowance in words, or nothing while plenty is left. */
+export function usageText(u: ImageUsage | undefined): string | undefined {
+  if (!u) return undefined
+  const back = new Date(u.resetsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  if (u.exhausted) return `Today's free drawing allowance is used up; it comes back at ${back}.`
+  const left = Math.max(0, u.perDay - u.used)
+  return left <= 20 ? `About ${left} pictures left on today's free allowance (back at ${back}).` : `About ${left} pictures left today on the free allowance.`
 }
 
 /** An image in the library, with the scene asset that points at it. */
@@ -122,6 +141,9 @@ export const api = {
   stock: (q: string, aspect?: 'wide' | 'tall' | 'square') => call<{ results: StockResult[] }>(`/api/stock?q=${encodeURIComponent(q)}${aspect ? `&aspect=${aspect}` : ''}`),
   importStock: (id: string) => call<LibraryImage>('/api/stock/import', { body: { id } }),
   generate: (project: string, prompt: string) => call<LibraryImage>('/api/generate', { body: { project, prompt } }),
+  /** Fresh versions of the design's photo, each checked by the AI. */
+  drawPictures: (project: string, args: { subject?: string; count?: number; aspect?: 'wide' | 'tall' | 'square' }) =>
+    call<{ subject: string; pictures: LibraryImage[]; turnedDown?: string; reviewed: boolean; usage?: ImageUsage }>(`/api/projects/${project}/pictures/draw`, { body: args }),
 }
 
 /** Where the app loads a library image from: the engine serves it by id. */

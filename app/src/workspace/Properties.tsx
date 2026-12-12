@@ -119,7 +119,7 @@ export function Properties(props: {
           </div>
         </div>
 
-        {node.type === 'image' && <Photo project={props.project} scene={scene} assetKey={node.asset} box={box} act={props.act} />}
+        {node.type === 'image' && <Photo meta={props.meta} project={props.project} scene={scene} assetKey={node.asset} box={box} act={props.act} />}
       </div>
     </aside>
   )
@@ -151,12 +151,12 @@ function describeAsset(asset: Asset | undefined): string {
   if (!asset || asset.src.startsWith('placeholder:')) return 'A placeholder: add your own photo.'
   if (asset.src.startsWith('pattern:')) return 'A pattern, drawn in the design\'s colours'
   if (asset.licence === 'user-owned') return 'Your upload'
-  if (asset.licence === 'generated') return 'Generated background'
+  if (asset.licence === 'generated') return 'Drawn by the AI for this design, marked as generated in the credits'
   return asset.credit ? `Stock photo. Credit: ${asset.credit}` : 'Stock photo (public domain)'
 }
 
 /** The photo in every format with a photo slot: replace it, remove it, or say where to crop around. */
-function Photo(props: { project: Project; scene: Scene; assetKey: string; box?: Rect; act: (a: EditorAction) => void }) {
+function Photo(props: { meta: Meta; project: Project; scene: Scene; assetKey: string; box?: Rect; act: (a: EditorAction) => void }) {
   const [picking, setPicking] = useState(false)
   const asset = props.scene.assets[props.assetKey]
   const id = asset ? storeId(asset.src) : undefined
@@ -186,6 +186,7 @@ function Photo(props: { project: Project; scene: Scene; assetKey: string; box?: 
           projectId={props.project.id}
           aspect={props.box ? aspectOf(props.box.w, props.box.h) : 'wide'}
           query={props.project.picture ?? props.project.menu.title}
+          draw={{ available: props.meta.imageGeneration, ...(props.project.picture ? { subject: props.project.picture } : {}), ...(props.meta.imageUsage ? { usage: props.meta.imageUsage } : {}) }}
           onPick={(a) => {
             setPicking(false)
             props.act({ type: 'set-photo', asset: a })

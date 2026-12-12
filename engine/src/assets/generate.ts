@@ -1,3 +1,5 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { GoogleGenAI } from "@google/genai";
 import { AssetError, type AssetRecord, type AssetStore } from "./store";
 
@@ -92,7 +94,8 @@ export class CloudflareImageGenerator implements ImageGenerator {
       res = await this.get(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(this.accountId)}/ai/run/${this.model}`, {
         method: "POST",
         headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 8, seed: Math.floor(Math.random() * 1_000_000) + 1 }),
+        // schnell takes only a prompt and steps (it refuses a seed); each call draws afresh.
+        body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 8 }),
         signal: AbortSignal.timeout(120_000),
       });
     } catch (err) {
@@ -143,9 +146,80 @@ export function checkScenePrompt(subject: string, ownItems: string[] = []): stri
 export function wrapScenePrompt(subject: string, palette: { paper: string; ink: string; accent: string }, avoid: string[] = []): string {
   return [
     `A photograph of ${subject.trim()}, for a small business's printed poster.`,
-    "Realistic, natural light, sharp, uncluttered, with calm areas where text could sit beside it.",
+    // A few objects up close come out clean; wide rooms full of furniture come out warped.
+    "A close, simple still life of a few well-made objects, shallow depth of field, soft natural light, sharp focus, uncluttered, with calm areas where text could sit beside it.",
     `Colours that sit well with ${palette.accent} and ${palette.paper}.`,
+    "Every surface plain and unlabelled: blank covers, blank bottles, no pictures, posters or framed photos.",
     "It must contain no people, faces, hands, text, letters, numbers, signs, logos or watermarks, and no plated food.",
     ...(avoid.length ? [`Avoid: ${avoid.join("; ")}.`] : []),
   ].join(" ");
+}
+
+/** How much of today's image allowance is used, as the editor shows it. */
+export interface GenerationUsage {
+  /** Pictures drawn today (UTC). */
+  used: number;
+  /** About how many the free allowance gives a day. */
+  perDay: number;
+  /** The image model said today's allowance is used up: nothing more is asked of it until tomorrow. */
+  exhausted: boolean;
+  /** When the allowance comes back: midnight UTC. */
+  resetsAt: string;
+}
+
+const utcDay = (d: Date) => d.toISOString().slice(0, 10);
+
+/**
+ * Counts the pictures drawn each day, kept in a small file so a restart does not forget, and stops
+ * asking the image model once it says the day's allowance is used up, until the next UTC day.
+ */
+export class MeteredImageGenerator implements ImageGenerator {
+  private state?: { day: string; used: number; exhausted: boolean };
+
+  constructor(
+    readonly inner: ImageGenerator,
+    private readonly file: string | undefined,
+    /** Cloudflare's free 10,000 neurons a day buy about 100 FLUX.1 schnell pictures at 1024 × 1024 and 8 steps. */
+    readonly perDay = 100,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  private async load(): Promise<{ day: string; used: number; exhausted: boolean }> {
+    const day = utcDay(this.now());
+    if (this.state?.day === day) return this.state;
+    let saved: { day?: string; used?: number; exhausted?: boolean } = {};
+    if (this.file) saved = JSON.parse(await readFile(this.file, "utf8").catch(() => "{}")) as typeof saved;
+    this.state = saved.day === day ? { day, used: saved.used ?? 0, exhausted: Boolean(saved.exhausted) } : { day, used: 0, exhausted: false };
+    return this.state;
+  }
+
+  private async save(): Promise<void> {
+    if (!this.file || !this.state) return;
+    await mkdir(dirname(this.file), { recursive: true });
+    await writeFile(this.file, JSON.stringify(this.state));
+  }
+
+  async usage(): Promise<GenerationUsage> {
+    const s = await this.load();
+    const next = new Date(`${s.day}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    return { used: s.used, perDay: this.perDay, exhausted: s.exhausted, resetsAt: next.toISOString() };
+  }
+
+  async generate(prompt: string, aspect: Parameters<ImageGenerator["generate"]>[1]) {
+    const s = await this.load();
+    if (s.exhausted) throw new AssetError("Today's free image allowance is used up; it comes back at midnight UTC", 429);
+    try {
+      const image = await this.inner.generate(prompt, aspect);
+      s.used++;
+      await this.save();
+      return image;
+    } catch (err) {
+      if (err instanceof AssetError && err.status === 429) {
+        s.exhausted = true;
+        await this.save();
+      }
+      throw err;
+    }
+  }
 }

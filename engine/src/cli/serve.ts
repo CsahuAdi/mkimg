@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { loadEnv, ENGINE_ROOT } from "../llm/env";
 import { GeminiModel } from "../llm/gemini";
 import { startServer } from "../server/server";
-import { CloudflareImageGenerator, FallbackImageGenerator, GeminiImageGenerator, type ImageGenerator } from "../assets/generate";
+import { CloudflareImageGenerator, FallbackImageGenerator, GeminiImageGenerator, MeteredImageGenerator, type ImageGenerator } from "../assets/generate";
 import { TavilySearch } from "../brief/search";
 import { stockFromEnv } from "../assets/stock";
 
@@ -16,7 +16,7 @@ const hasKey = Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)
 // Pictures are drawn by Cloudflare Workers AI (FLUX.1 schnell, a free daily allowance) first, then by
 // Gemini when GEMINI_IMAGE_MODEL is set (Gemini has no free image quota).
 const generators: ImageGenerator[] = [
-  ...(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN ? [new CloudflareImageGenerator(process.env.CLOUDFLARE_ACCOUNT_ID, process.env.CLOUDFLARE_API_TOKEN)] : []),
+  ...(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN ? [new CloudflareImageGenerator(process.env.CLOUDFLARE_ACCOUNT_ID.trim(), process.env.CLOUDFLARE_API_TOKEN.trim())] : []),
   ...(hasKey && process.env.GEMINI_IMAGE_MODEL ? [new GeminiImageGenerator((process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY)!)] : []),
 ];
 const { browser } = await startServer(port, {
@@ -30,7 +30,8 @@ const { browser } = await startServer(port, {
   ...(hasKey ? { model: new GeminiModel() } : {}),
   // Every new design opens with a stock photo: Pexels and Pixabay with their keys, and Openverse, which needs none.
   stock: stockFromEnv(process.env),
-  ...(generators.length ? { imageGenerator: generators.length === 1 ? generators[0]! : new FallbackImageGenerator(generators) } : {}),
+  // Counted per day (kept in data/), so the editor can say how many pictures are left on the free allowance.
+  ...(generators.length ? { imageGenerator: new MeteredImageGenerator(generators.length === 1 ? generators[0]! : new FallbackImageGenerator(generators), join(ENGINE_ROOT, "data", "generation.json")) } : {}),
 });
 console.log(`Menu studio on http://localhost:${port}${hasKey ? "" : " (no GEMINI_API_KEY: sample menus only)"}${process.env.TAVILY_API_KEY ? "" : " (no TAVILY_API_KEY: no web search)"}`);
 // The addresses other devices on the network use (not Docker's or other virtual bridges).

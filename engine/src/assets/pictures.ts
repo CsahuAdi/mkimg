@@ -3,7 +3,7 @@ import type { MenuDocument, Scene } from "../schema";
 import type { StockLibrary, StockResult, StockSource } from "./stock";
 import { sniffImage, type AssetRecord, type AssetStore } from "./store";
 import { checkScenePrompt, wrapScenePrompt, type ImageGenerator } from "./generate";
-import type { RequestImage, StructuredModel } from "../llm/model";
+import { isFatalModelError, type RequestImage, type StructuredModel } from "../llm/model";
 import { reviewPictures, type PictureContext, type PictureVerdict } from "../quality/pictures";
 
 /** Why the model turned pictures down, in the owner's words: "5 showed people, 1 was too dark". */
@@ -37,9 +37,18 @@ const PRINT_DPI = 200;
 
 /** The photo slots a design leaves for a photo it does not have yet. */
 export function emptySlots(scenes: Record<string, Scene>): PictureSlot[] {
+  return heroSlots(scenes, true);
+}
+
+/** Every photo slot, filled or not: the shape a replacement picture should have. */
+export function photoSlots(scenes: Record<string, Scene>): PictureSlot[] {
+  return heroSlots(scenes, false);
+}
+
+function heroSlots(scenes: Record<string, Scene>, emptyOnly: boolean): PictureSlot[] {
   const slots: PictureSlot[] = [];
   for (const [format, scene] of Object.entries(scenes)) {
-    if (!scene.assets.hero || scene.assets.hero.licence !== "placeholder") continue;
+    if (!scene.assets.hero || (emptyOnly && scene.assets.hero.licence !== "placeholder")) continue;
     const node = Object.values(scene.nodes).find((n) => n.type === "image" && n.asset === "hero");
     if (!node) continue;
     const { w, h } = slotSize(scene, node);
@@ -262,6 +271,17 @@ export interface GeneratedPicture {
   /** Why nothing was used: the subject was refused, or every attempt failed the model's look. */
   refused?: string;
   attempts: { shows: string; problems: string[] }[];
+  /** A picture drawn earlier for the same subject, colours and shape, used again instead of drawing. */
+  reused?: boolean;
+}
+
+export interface DrawnPictures {
+  records: AssetRecord[];
+  subject: string;
+  refused?: string;
+  /** Every picture the model looked at and turned down, and why. */
+  attempts: { shows: string; problems: string[] }[];
+  reused?: boolean;
 }
 
 const AVOID: Record<string, string> = {
@@ -276,38 +296,87 @@ const AVOID: Record<string, string> = {
   distorted: "warped or melted shapes",
 };
 
+interface DrawArgs {
+  generator: ImageGenerator;
+  store: AssetStore;
+  menu: MenuDocument;
+  scenes: Record<string, Scene>;
+  subject?: string;
+  palette: { paper: string; ink: string; accent: string };
+  model?: StructuredModel;
+  /** Rounds of drawing: a round draws what is still missing, avoiding what the last one got wrong. */
+  tries?: number;
+  /** How many passed pictures are wanted: versions for the owner to choose between. */
+  count?: number;
+  /** Use pictures drawn before for the same subject, colours and shape instead of drawing new ones. */
+  reuse?: boolean;
+  /** The photo's shape; by default the empty photo slots', else every photo slot's. */
+  aspect?: "wide" | "tall" | "square";
+  /** The wait before looking again when the model fails. */
+  retryMs?: number;
+}
+
 /**
- * Draws a picture for the design's photo under principle 1: a scene or objects that set the mood, never
- * the owner's products, people or words. With a model, it looks at the result, and a failed picture is
- * drawn once more with its problems named; nothing it did not pass is stored.
+ * Draws pictures for the design's photo under principle 1: a scene or objects that set the mood, never
+ * the owner's products, people or words. With a model, it looks at every picture (all of a round in one
+ * look), and what failed is drawn again with its problems named; nothing it did not pass is stored.
  */
-export async function generatePicture(args: { generator: ImageGenerator; store: AssetStore; menu: MenuDocument; scenes: Record<string, Scene>; subject?: string; palette: { paper: string; ink: string; accent: string }; model?: StructuredModel; tries?: number }): Promise<GeneratedPicture> {
-  const slots = emptySlots(args.scenes);
+export async function drawPictures(args: DrawArgs): Promise<DrawnPictures> {
   const products = Object.values(args.menu.items).map((i) => i.name);
   const asked = args.subject?.trim();
   const subject = asked && !checkScenePrompt(asked, products) ? asked : fallbackSubject(args.menu);
   const refused = checkScenePrompt(subject, products);
-  if (refused) return { subject, refused, attempts: [] };
-  const shape = slotAspect(slots.length ? slots : [{ format: "", aspect: 1, widthPx: 1080 }]);
+  if (refused) return { records: [], subject, refused, attempts: [] };
+  const empty = emptySlots(args.scenes);
+  const slots = empty.length ? empty : photoSlots(args.scenes);
+  const shape = args.aspect ?? slotAspect(slots.length ? slots : [{ format: "", aspect: 1, widthPx: 1080 }]);
   const aspect = shape === "wide" ? "16:9" : shape === "tall" ? "3:4" : "1:1";
-  const attempts: GeneratedPicture["attempts"] = [];
-  const avoid: string[] = [];
-  for (let i = 0; i < (args.tries ?? 2); i++) {
-    const { data, mime } = await args.generator.generate(wrapScenePrompt(subject, args.palette, avoid), aspect);
-    if (args.model) {
-      const media = (sniffImage(data) ?? mime) as RequestImage["mediaType"];
-      const [v] = await reviewPictures(args.model, [{ mediaType: media, data: Buffer.from(data).toString("base64") }], pictureContext(args.menu, subject));
-      if (!v?.usable) {
-        attempts.push({ shows: v?.shows ?? "", problems: v?.problems ?? [] });
-        for (const p of v?.problems ?? []) if (AVOID[p] && !avoid.includes(AVOID[p]!)) avoid.push(AVOID[p]!);
-        continue;
-      }
-      attempts.push({ shows: v.shows, problems: [] });
-    }
-    const record = await args.store.put(data, { source: "generated", licence: "generated", title: subject.slice(0, 200) });
-    return { record, subject, attempts };
+  const count = Math.max(1, args.count ?? 1);
+  const drawnFor = [subject.toLowerCase().replace(/\s+/g, " "), args.palette.accent.toLowerCase(), shape].join("|");
+  if (args.reuse) {
+    const before = (await args.store.list()).filter((r) => r.source === "generated" && r.drawnFor === drawnFor).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (before.length) return { records: before.slice(0, count), subject, attempts: [], reused: true };
   }
-  return { subject, attempts };
+  const records: AssetRecord[] = [];
+  const attempts: DrawnPictures["attempts"] = [];
+  const avoid: string[] = [];
+  for (let round = 0; round < (args.tries ?? 2) && records.length < count; round++) {
+    const prompt = wrapScenePrompt(subject, args.palette, avoid);
+    const settled = await Promise.allSettled(Array.from({ length: count - records.length }, () => args.generator.generate(prompt, aspect)));
+    const images = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+    // Out of allowance or down: what was drawn is kept; with nothing drawn, the reason goes to the caller.
+    if (!images.length) {
+      if (records.length) break;
+      throw (settled.find((r) => r.status === "rejected") as PromiseRejectedResult).reason;
+    }
+    let usable = images.map(() => true);
+    if (args.model) {
+      const shown = images.map(({ data, mime }) => ({ mediaType: (sniffImage(data) ?? mime) as RequestImage["mediaType"], data: Buffer.from(data).toString("base64") }));
+      // The pictures are already paid for: a busy or failing model gets a second chance before they are lost.
+      const verdicts = await reviewPictures(args.model, shown, pictureContext(args.menu, subject)).catch(async (err) => {
+        if (isFatalModelError(err)) throw err;
+        await new Promise((r) => setTimeout(r, args.retryMs ?? 3000));
+        return reviewPictures(args.model!, shown, pictureContext(args.menu, subject));
+      });
+      usable = verdicts.map((v) => v.usable);
+      for (const v of verdicts) {
+        if (v.usable) continue;
+        attempts.push({ shows: v.shows, problems: v.problems });
+        for (const p of v.problems) if (AVOID[p] && !avoid.includes(AVOID[p]!)) avoid.push(AVOID[p]!);
+      }
+    }
+    for (const [i, { data }] of images.entries()) {
+      if (usable[i]) records.push(await args.store.put(data, { source: "generated", licence: "generated", title: subject.slice(0, 200), drawnFor }));
+    }
+    if (settled.some((r) => r.status === "rejected")) break;
+  }
+  return { records, subject, attempts };
+}
+
+/** One picture for a new design's photo: one drawn before for the same subject if there is one. */
+export async function generatePicture(args: Omit<DrawArgs, "count">): Promise<GeneratedPicture> {
+  const drawn = await drawPictures({ ...args, count: 1 });
+  return { subject: drawn.subject, attempts: drawn.attempts, ...(drawn.records[0] ? { record: drawn.records[0] } : {}), ...(drawn.refused ? { refused: drawn.refused } : {}), ...(drawn.reused ? { reused: true } : {}) };
 }
 
 /** Of the owner's own pictures, the one that fills the photo slots with the least cropping. */

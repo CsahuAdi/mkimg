@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { choosePicture, emptySlots, fallbackSubject, generatePicture, namesOwnItem, rankPictures, type PictureSlot } from "../src/assets/pictures";
-import { checkScenePrompt, CloudflareImageGenerator, FallbackImageGenerator, type ImageGenerator } from "../src/assets/generate";
+import { choosePicture, drawPictures, emptySlots, fallbackSubject, generatePicture, namesOwnItem, rankPictures, type PictureSlot } from "../src/assets/pictures";
+import { checkScenePrompt, CloudflareImageGenerator, FallbackImageGenerator, MeteredImageGenerator, type ImageGenerator } from "../src/assets/generate";
 import { ScriptedModel } from "../src/llm/model";
 import { openverse, pexels, pixabay, StockLibrary, type StockFetch, type StockProvider, type StockResult } from "../src/assets/stock";
-import { AssetStore } from "../src/assets/store";
+import { AssetError, AssetStore } from "../src/assets/store";
 import type { Brief } from "../src/brief/schema";
 import { launchBrowser } from "../src/export/export";
 import { loadMenu } from "../src/fixtures/load";
@@ -228,7 +228,8 @@ describe("the AI looks before a picture goes in", () => {
     const before = (await store.list()).length;
     const made = await generatePicture({ generator, store, menu, scenes, subject: "diwali oil lamps on steps", palette: { paper: "#fff", ink: "#000", accent: "#c00" }, model });
     expect(made.record).toMatchObject({ source: "generated", licence: "generated", title: "diwali oil lamps on steps" });
-    expect(made.attempts.map((a) => a.problems)).toEqual([["people"], []]);
+    // Only what was turned down is listed.
+    expect(made.attempts.map((a) => a.problems)).toEqual([["people"]]);
     expect(prompts[0]).toContain("A photograph of diwali oil lamps on steps");
     expect(prompts[0]).toContain("no people, faces, hands, text");
     expect(prompts[1]).toContain("Avoid: any person, face or hand.");
@@ -345,5 +346,140 @@ describe("choosing pictures for a new design", () => {
     expect(made.status).toBe(200);
     expect(made.data.project.scenes.a4.assets.hero).toBeUndefined();
     expect(made.data.notes[0]).toMatch(/No stock photo for "jazz stage lights" passed the AI's look \(of 2 it looked at, 2 showed people\), so the design has no photo/);
+  }, 120_000);
+});
+
+describe("drawing pictures within the day's allowance", () => {
+  it("counts the pictures drawn each day, remembers it, and stops asking once the allowance is used up", async () => {
+    let calls = 0;
+    let spent = false;
+    const inner: ImageGenerator = {
+      generate: async () => {
+        calls++;
+        if (spent) throw new AssetError("used up", 429);
+        return { data: new Uint8Array(png), mime: "image/png" };
+      },
+    };
+    let now = new Date("2026-12-12T10:00:00Z");
+    const file = join(dir, "generation.json");
+    const g = new MeteredImageGenerator(inner, file, 100, () => now);
+    await g.generate("lamps", "1:1");
+    await g.generate("lamps", "1:1");
+    expect(await g.usage()).toEqual({ used: 2, perDay: 100, exhausted: false, resetsAt: "2026-12-13T00:00:00.000Z" });
+    // A restart reads the day's count back.
+    expect((await new MeteredImageGenerator(inner, file, 100, () => now).usage()).used).toBe(2);
+    spent = true;
+    await expect(g.generate("lamps", "1:1")).rejects.toMatchObject({ status: 429 });
+    await expect(g.generate("lamps", "1:1")).rejects.toThrow(/used up; it comes back at midnight UTC/);
+    expect(calls).toBe(3);
+    // A new day starts afresh.
+    spent = false;
+    now = new Date("2026-12-13T00:05:00Z");
+    await g.generate("lamps", "1:1");
+    expect(await g.usage()).toMatchObject({ used: 1, exhausted: false });
+  });
+
+  it("draws versions at once, has the AI look at them together, redraws only what failed, and draws nothing twice", async () => {
+    const own = new AssetStore(join(dir, "draw-assets"));
+    const { menu, scenes } = await scenesFor("diwali-sale", ["instagram-post"]);
+    const prompts: string[] = [];
+    const generator: ImageGenerator = { generate: async (prompt) => (prompts.push(prompt), { data: new Uint8Array(png), mime: "image/png" }) };
+    const model = new ScriptedModel({
+      critique: [
+        { pictures: [{ n: 1, shows: "lamps", problems: [], fit: 5 }, { n: 2, shows: "a hand holding a lamp", problems: ["people"], fit: 4 }] },
+        { pictures: [{ n: 1, shows: "lamps on steps", problems: [], fit: 4 }] },
+      ],
+    });
+    const palette = { paper: "#fff", ink: "#000", accent: "#c00" };
+    const drawn = await drawPictures({ generator, store: own, menu, scenes, subject: "diwali oil lamps", palette, model, count: 2 });
+    expect(drawn.records).toHaveLength(2);
+    expect(drawn.attempts).toEqual([{ shows: "a hand holding a lamp", problems: ["people"] }]);
+    // Two drawn together, then one more without what was wrong.
+    expect(prompts).toHaveLength(3);
+    expect(prompts[2]).toContain("Avoid: any person, face or hand.");
+    // The same subject, colours and shape again: what was drawn is used, nothing is drawn.
+    const again = await generatePicture({ generator, store: own, menu, scenes, subject: "Diwali  oil lamps", palette, model, reuse: true });
+    expect(again.reused).toBe(true);
+    expect(drawn.records.map((r) => r.id)).toContain(again.record!.id);
+    expect(prompts).toHaveLength(3);
+    // Another accent is another picture.
+    expect((await generatePicture({ generator, store: own, menu, scenes, subject: "diwali oil lamps", palette: { ...palette, accent: "#00c" }, reuse: true })).reused).toBeUndefined();
+  }, 120_000);
+});
+
+describe("when stock or the allowance runs out", () => {
+  let base: string;
+  let close: () => Promise<void>;
+  let dataDir: string;
+  const model = new ScriptedModel({ critique: [], fix: [] });
+  let spent = false;
+  let thumb = "";
+  let drawnCount = 0;
+
+  beforeAll(async () => {
+    dataDir = await mkdtemp(join(tmpdir(), "mkimg-pic-draw-"));
+    const lib = new StockLibrary([
+      {
+        source: "pixabay",
+        search: async () => [{ id: "pixabay-4", title: "jazz stage lights", thumbnail: thumb, licence: "x", attribution: "a", source: "pixabay" as const, width: 5000, height: 3000 }],
+        import: async (s) => s.put(png, { source: "stock", licence: "stock", title: "Stage" }),
+      },
+    ]);
+    const inner: ImageGenerator = {
+      generate: async () => {
+        if (spent) throw new AssetError("used up", 429);
+        drawnCount++;
+        return { data: new Uint8Array(png), mime: "image/png" };
+      },
+    };
+    const imageGenerator = new MeteredImageGenerator(inner, join(dataDir, "generation.json"));
+    const s = await startServer(0, { dataDir, fixturesDir: FIXTURES, stock: lib, model, imageGenerator });
+    const address = s.server.address();
+    base = `http://localhost:${typeof address === "object" && address ? address.port : 0}`;
+    close = s.close;
+    const up = await fetch(`${base}/api/assets?name=thumb.png`, { method: "POST", headers: { "content-type": "image/png" }, body: new Uint8Array(png) });
+    thumb = `${base}/api/assets/${((await up.json()) as { id: string }).id}`;
+  }, 60_000);
+  afterAll(async () => {
+    await close?.();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+
+  const post = async (path: string, body: unknown) => {
+    const res = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: res.status, data: (await res.json()) as any };
+  };
+  const jazz = async () => loadMenu(join(FIXTURES, "jazz-night", "menu.json"));
+  const crowd = { pictures: [{ n: 1, shows: "a crowd", problems: ["people"], fit: 3 }] };
+
+  it("draws a picture when no stock photo passes the AI's look", async () => {
+    model.queue("critique", crowd, crowd, { pictures: [{ n: 1, shows: "a lit stage", problems: [], fit: 5 }] });
+    const made = await post("/api/projects", { menu: await jazz(), formats: ["a4"], style: "editorial-warm", pictures: { mode: "stock" }, review: false, picture: "jazz stage lights" });
+    expect(made.status).toBe(200);
+    expect(made.data.project.scenes.a4.assets.hero).toMatchObject({ licence: "generated" });
+    expect(made.data.notes[0]).toBe('No stock photo for "jazz stage lights" passed the AI\'s look (of 2 it looked at, 2 showed people), so the AI drew one instead and checked it; it is marked as generated in credits.txt. Change it in the photo panel');
+    expect(drawnCount).toBe(1);
+  }, 120_000);
+
+  it("draws versions to choose from in the editor, and says how many are left today", async () => {
+    const made = await post("/api/projects", { menu: await jazz(), formats: ["a4"], style: "editorial-warm", pictures: { mode: "none" }, review: false });
+    model.queue("critique", { pictures: [{ n: 1, shows: "a lit stage", problems: [], fit: 5 }, { n: 2, shows: "a microphone", problems: [], fit: 4 }] });
+    const drawn = await post(`/api/projects/${made.data.project.id}/pictures/draw`, { subject: "a microphone on a lit stage", count: 2 });
+    expect(drawn.status).toBe(200);
+    expect(drawn.data.pictures).toHaveLength(2);
+    expect(drawn.data.pictures[0].asset.licence).toBe("generated");
+    expect(drawn.data.usage).toMatchObject({ used: 3, perDay: 100, exhausted: false });
+    expect((await post(`/api/projects/${made.data.project.id}/pictures/draw`, { subject: "a smiling chef" })).status).toBe(400);
+  }, 120_000);
+
+  it("finds a stock photo instead when today's allowance is used up", async () => {
+    spent = true;
+    model.queue("critique", { pictures: [{ n: 1, shows: "stage lights", problems: [], fit: 5 }] });
+    const made = await post("/api/projects", { menu: await jazz(), formats: ["a4"], style: "editorial-warm", pictures: { mode: "generate" }, review: false, picture: "a trumpet on a chair" });
+    expect(made.status).toBe(200);
+    expect(made.data.project.scenes.a4.assets.hero).toMatchObject({ licence: "stock" });
+    expect(made.data.notes[0]).toMatch(/^Today's free image allowance is used up, so a stock photo found for/);
+    const meta = (await (await fetch(`${base}/api/meta`)).json()) as any;
+    expect(meta.imageUsage.exhausted).toBe(true);
   }, 120_000);
 });

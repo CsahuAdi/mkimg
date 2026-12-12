@@ -28,9 +28,9 @@ import { loadMenu } from "../fixtures/load";
 import { KINDS, kindOf } from "../kinds";
 import { AssetError, AssetStore, MAX_ASSET_BYTES, sceneAsset, sniffImage } from "../assets/store";
 import { openverse, StockLibrary, type StockFetch } from "../assets/stock";
-import { choosePicture, emptySlots, fallbackSubject, generatePicture, namesOwnItem, ownPicture, turnedDown } from "../assets/pictures";
+import { choosePicture, drawPictures, emptySlots, fallbackSubject, generatePicture, namesOwnItem, ownPicture, turnedDown } from "../assets/pictures";
 import type { PictureVerdict } from "../quality/pictures";
-import { generateBackground, type ImageGenerator } from "../assets/generate";
+import { checkScenePrompt, generateBackground, MeteredImageGenerator, type ImageGenerator } from "../assets/generate";
 import type { AssetRecord } from "../assets/store";
 import { reviewScene } from "../quality/review";
 import { PATTERN_IDS, PATTERN_NAMES } from "../assets/patterns";
@@ -168,6 +168,7 @@ export async function startServer(port: number, options: ServerOptions) {
         ai: Boolean(options.model),
         search: Boolean(options.search),
         imageGeneration: Boolean(options.imageGenerator),
+        imageUsage: await imageUsage(),
         patterns: PATTERN_IDS.map((id) => ({ id, name: PATTERN_NAMES[id] })),
         kinds: CONTENT_KINDS.map((id) => ({ id, name: KINDS[id].name, layout: KINDS[id].layout, tagline: KINDS[id].tagline, example: KINDS[id].example, defaultFormats: KINDS[id].defaultFormats })),
         samples: await samples(),
@@ -394,6 +395,43 @@ export async function startServer(port: number, options: ServerOptions) {
       },
     ],
     [
+      "POST",
+      /^\/api\/projects\/([\w-]+)\/pictures\/draw$/,
+      async (req, m) => {
+        // Versions of the design's photo, drawn fresh for the owner to choose between, each checked by the AI.
+        if (!options.imageGenerator) throw new HttpError(503, "No image model is set up: add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to engine/.env");
+        const args = z
+          .object({ subject: z.string().trim().max(300).optional(), count: z.int().min(1).max(3).default(2), aspect: z.enum(["wide", "tall", "square"]).optional() })
+          .parse(await body(req));
+        const p = (await editorFor(m[1]!)).project;
+        // Words the owner typed are drawn as given, or refused with the reason: never swapped for others.
+        const refused = args.subject ? checkScenePrompt(args.subject, Object.values(p.menu.items).map((i) => i.name)) : undefined;
+        if (refused) throw new HttpError(400, refused);
+        const first = p.scenes[p.formats[0]!]!;
+        const palette = { ...getStyle(p.style).palette, ...first.style.overrides };
+        const drawn = await drawPictures({
+          generator: options.imageGenerator,
+          store: assets,
+          menu: p.menu,
+          scenes: p.scenes,
+          ...(args.subject || p.picture ? { subject: args.subject || p.picture } : {}),
+          palette: { paper: palette.paper, ink: palette.ink, accent: palette.accent },
+          count: args.count,
+          ...(args.aspect ? { aspect: args.aspect } : {}),
+          ...(options.model ? { model: options.model } : {}),
+        });
+        if (drawn.refused) throw new HttpError(400, drawn.refused);
+        const rejected = drawn.attempts.map((a, i) => ({ n: i + 1, shows: a.shows, problems: a.problems as PictureVerdict["problems"], fit: 1, usable: false }));
+        return {
+          subject: drawn.subject,
+          pictures: drawn.records.map((r) => ({ ...r, asset: sceneAsset(r) })),
+          ...(rejected.length ? { turnedDown: `of ${rejected.length + drawn.records.length} drawn, ${turnedDown(rejected)}` } : {}),
+          reviewed: Boolean(options.model),
+          usage: await imageUsage(),
+        };
+      },
+    ],
+    [
       "GET",
       /^\/api\/fonts\/([\w-]+)\.css$/,
       async (req, m, res) => {
@@ -454,39 +492,89 @@ export async function startServer(port: number, options: ServerOptions) {
     return { ...view(e), failed: laid.failed, notes };
   }
 
-  /** The picture for a new design, by the owner's choice: theirs, stock the model passed, or one drawn and passed. */
+  /** How much of today's image allowance is used, when the generator counts it. */
+  async function imageUsage() {
+    return options.imageGenerator instanceof MeteredImageGenerator ? await options.imageGenerator.usage() : undefined;
+  }
+
+  /**
+   * The picture for a new design, by the owner's choice: theirs, stock the model passed, or one drawn and
+   * passed. When no stock photo passes, one is drawn instead; when today's drawing allowance is used up,
+   * stock is searched instead. A library or image model being down never stops a design.
+   */
   async function findPicture(mode: "own" | "stock" | "generate", brief: Brief, scenes: Record<string, Scene>, subject: string, own: string[], notes: string[]): Promise<AssetRecord | undefined> {
     if (!emptySlots(scenes).length) return undefined;
-    try {
-      if (mode === "own") {
-        const record = await ownPicture(assets, own, scenes);
-        if (record && own.length > 1) notes.push("Your photo that fits the layout best is in; the others are in your images, a click away in the photo panel");
-        return record;
+    const checked = options.model ? " and checked by the AI" : "";
+    const change = "Change it in the photo panel";
+    if (mode === "own") {
+      const record = await ownPicture(assets, own, scenes);
+      if (record && own.length > 1) notes.push("Your photo that fits the layout best is in; the others are in your images, a click away in the photo panel");
+      return record;
+    }
+    if (mode === "generate") {
+      if (!options.imageGenerator) throw new HttpError(503, "No image model is set up: add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to engine/.env");
+      const drawn = await drawFor(brief, scenes, subject);
+      if (drawn.record) {
+        notes.push(`The photo was ${drawn.reused ? "drawn earlier" : "generated"} for "${drawn.subject}"${checked}; it is marked as generated in credits.txt. ${change}`);
+        return drawn.record;
       }
-      if (mode === "stock") {
-        const seen: PictureVerdict[] = [];
-        const chosen = await choosePicture({ stock, store: assets, menu: brief.menu, scenes, subject, ...(options.model ? { model: options.model, onReview: (_s, v) => seen.push(...v) } : {}) });
-        if (!chosen) {
-          const why = seen.length ? ` (of ${seen.length} it looked at, ${turnedDown(seen)})` : "";
-          notes.push(`No stock photo for "${subject}" ${options.model ? `passed the AI's look${why}` : "fitted"}, so the design has no photo; upload one or try another search in the photo panel`);
-          return undefined;
-        }
-        notes.push(`The photo is a stock picture found for "${chosen.subject}"${chosen.reviewed ? " and checked by the AI" : ""}${chosen.record.credit ? "; its credit goes in credits.txt on export" : ""}. Change it in the photo panel`);
+      if (!drawn.outOfAllowance) {
+        notes.push(`${drawn.why}, so the design has no photo; upload one or use stock`);
+        return undefined;
+      }
+      // Out of allowance: stock is the next best thing.
+      const chosen = await stockFor(brief, scenes, subject).catch(() => undefined);
+      if (chosen?.record) {
+        notes.push(`${drawn.why}, so a stock photo found for "${chosen.subject}" is in instead${chosen.reviewed ? ", checked by the AI" : ""}. ${change}`);
         return chosen.record;
       }
-      if (!options.imageGenerator) throw new HttpError(503, "No image model is set up: add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to engine/.env");
-      const style = getStyle(brief.style);
-      const palette = { ...style.palette, ...(brief.accentColor ? { accent: brief.accentColor } : {}) };
-      const made = await generatePicture({ generator: options.imageGenerator, store: assets, menu: brief.menu, scenes, subject, palette: { paper: palette.paper, ink: palette.ink, accent: palette.accent }, ...(options.model ? { model: options.model } : {}) });
-      if (made.refused) notes.push(made.refused);
-      else if (!made.record) notes.push(`The AI drew "${made.subject}" ${made.attempts.length} times and passed none (${[...new Set(made.attempts.flatMap((a) => a.problems))].join(", ") || "no usable picture"}), so the design has no photo; upload one or use stock`);
-      else notes.push(`The photo was generated for "${made.subject}"${options.model ? " and checked by the AI" : ""}; it is marked as generated in credits.txt. Change it in the photo panel`);
-      return made.record;
-    } catch (err) {
-      if (err instanceof HttpError) throw err;
-      // A library or image model being down never stops a design.
-      notes.push(`No picture could be ${mode === "generate" ? "generated" : "found"} (${(err as Error).message.slice(0, 160)}), so the design has no photo`);
+      notes.push(`${drawn.why}, and no stock photo fitted, so the design has no photo`);
       return undefined;
+    }
+    let chosen: Awaited<ReturnType<typeof stockFor>>;
+    try {
+      chosen = await stockFor(brief, scenes, subject);
+    } catch (err) {
+      chosen = { seen: [], error: (err as Error).message.slice(0, 160) };
+    }
+    if (chosen.record) {
+      notes.push(`The photo is a stock picture found for "${chosen.subject}"${chosen.reviewed ? " and checked by the AI" : ""}${chosen.record.credit ? "; its credit goes in credits.txt on export" : ""}. ${change}`);
+      return chosen.record;
+    }
+    const why = chosen.error ? ` (the photo library failed: ${chosen.error})` : chosen.seen.length ? ` (of ${chosen.seen.length} it looked at, ${turnedDown(chosen.seen)})` : "";
+    const none = `No stock photo for "${subject}" ${chosen.error ? "could be found" : options.model ? "passed the AI's look" : "fitted"}${why}`;
+    if (!options.imageGenerator) {
+      notes.push(`${none}, so the design has no photo; upload one or try another search in the photo panel`);
+      return undefined;
+    }
+    const drawn = await drawFor(brief, scenes, subject);
+    if (drawn.record) {
+      notes.push(`${none}, so the AI drew one instead${options.model ? " and checked it" : ""}; it is marked as generated in credits.txt. ${change}`);
+      return drawn.record;
+    }
+    notes.push(`${none}, and ${drawn.why[0]!.toLowerCase()}${drawn.why.slice(1)}, so the design has no photo; upload one in the photo panel`);
+    return undefined;
+  }
+
+  /** The best stock photo for the empty photo slots, and every verdict the model gave on the way. */
+  async function stockFor(brief: Brief, scenes: Record<string, Scene>, subject: string) {
+    const seen: PictureVerdict[] = [];
+    const chosen = await choosePicture({ stock, store: assets, menu: brief.menu, scenes, subject, ...(options.model ? { model: options.model, onReview: (_s, v) => seen.push(...v) } : {}) });
+    return { seen, error: undefined as string | undefined, ...(chosen ?? {}) };
+  }
+
+  /** A picture drawn for a new design (one drawn before for the same subject is used again), or why there is none. */
+  async function drawFor(brief: Brief, scenes: Record<string, Scene>, subject: string): Promise<{ record?: AssetRecord; subject: string; reused?: boolean; why: string; outOfAllowance?: boolean }> {
+    const style = getStyle(brief.style);
+    const palette = { ...style.palette, ...(brief.accentColor ? { accent: brief.accentColor } : {}) };
+    try {
+      const made = await generatePicture({ generator: options.imageGenerator!, store: assets, menu: brief.menu, scenes, subject, palette: { paper: palette.paper, ink: palette.ink, accent: palette.accent }, reuse: true, ...(options.model ? { model: options.model } : {}) });
+      if (made.record) return { record: made.record, subject: made.subject, why: "", ...(made.reused ? { reused: true } : {}) };
+      if (made.refused) return { subject: made.subject, why: made.refused };
+      return { subject: made.subject, why: `The AI drew "${made.subject}" ${made.attempts.length} times and passed none (${[...new Set(made.attempts.flatMap((a) => a.problems))].join(", ") || "no usable picture"})` };
+    } catch (err) {
+      const out = err instanceof AssetError && err.status === 429;
+      return { subject, why: out ? "Today's free image allowance is used up" : `No picture could be drawn (${(err as Error).message.slice(0, 160)})`, ...(out ? { outOfAllowance: true } : {}) };
     }
   }
 

@@ -18,6 +18,8 @@ export const AssetRecord = z.object({
   credit: z.string().optional(),
   /** The file name the owner gave, a stock title, or the prompt an image was generated from. */
   title: z.string().optional(),
+  /** A generated picture's subject, colours and shape, so the same picture is not drawn twice. */
+  drawnFor: z.string().optional(),
   /** Where a stock image was found, for the owner's records. */
   sourceUrl: z.string().optional(),
   licenceUrl: z.string().optional(),
