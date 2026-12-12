@@ -10,8 +10,9 @@ import { ScriptedModel } from "../src/llm/model";
 import { planScene } from "../src/plan/planner";
 import { askForChange, checkEdit, describeChanges, type EditContext, type EditDraft } from "../src/project/ask";
 import { newProject, ProjectEditor, type BatchAction } from "../src/project/editor";
+import { focusLabel, focusOf, suggestionsFor } from "../src/project/focus";
 import type { Project } from "../src/project/project";
-import type { MenuDocument, Scene } from "../src/schema";
+import type { Block, MenuDocument, Scene } from "../src/schema";
 
 const FIXTURES = join(import.meta.dirname, "..", "fixtures");
 let browser: Browser;
@@ -113,16 +114,19 @@ describe("asking for a change", () => {
   it("keeps a call to action's link when only its words change, and checks ids, prices and diet marks", async () => {
     const shop = await makeProject(menu, ["a4"]);
     const ctx = ctxOf(shop);
-    const request = "Add Kulfi to desserts at 120, and mark it veg";
+    const request = "Add Rasmalai to desserts at 120, and mark it veg";
     const ok = checkEdit(
-      draft([act({ type: "add-item", section: "desserts", text: "Kulfi", prices: [{ label: null, amount: 120 }] }), act({ type: "set-diet", target: "kulfi", diet: "veg" })]),
+      draft([act({ type: "add-item", section: "desserts", text: "Rasmalai", prices: [{ label: null, amount: 120 }] }), act({ type: "set-diet", target: "rasmalai", diet: "veg" })]),
       ctx,
       request,
       source(request),
     );
     expect(ok.errors).toEqual([]);
     expect(ok.actions.map((a) => a.type)).toEqual(["add-dish", "set-diet"]);
-    expect(describeChanges(ok.actions, shop.menu)).toEqual(['Added "Kulfi"', 'Marked "Kulfi" veg']);
+    expect(describeChanges(ok.actions, shop.menu, ok.menu)).toEqual(['Added "Rasmalai"', 'Marked "Rasmalai" veg']);
+    // Marking it as it already is changes nothing, and is not reported.
+    const same = checkEdit(draft([act({ type: "set-diet", target: "kulfi", diet: "veg" })]), ctx, "mark kulfi veg", source("mark kulfi veg"));
+    expect([same.actions, same.unchanged]).toEqual([[], 1]);
     const bad = checkEdit(
       draft([
         act({ type: "add-item", section: "puddings", text: "Kulfi", prices: [{ label: null, amount: 150 }] }),
@@ -348,6 +352,16 @@ describe("asking for public facts", () => {
     expect(checkEdit(creditOnly, ctx, request, src).actions).toEqual([]);
   });
 
+  it("searches for the latest figures when asked, even when the model thinks the saved ones will do", async () => {
+    const e = new ProjectEditor(browser, structuredClone(poster));
+    const search = searchWith(SOLAR);
+    const model = new ScriptedModel({ edit: [draft([], { reply: "It is already up to date." }), draft([], { research: ["India solar capacity by year latest"] }), solarChart()] });
+    const result = await askSearching(e, model, "Bring the solar figures up to date from the web", search);
+    expect(search.queries).toEqual(["India solar capacity by year latest"]);
+    expect(model.requests[1]!.user).toContain("The owner asks for the latest figures");
+    expect(result.changes[0]).toBe('Added a chart "Solar capacity (GW)"');
+  }, 120_000);
+
   it("does not search without a search tool, and says so to the model", async () => {
     const e = new ProjectEditor(browser, structuredClone(poster));
     const model = new ScriptedModel({ edit: [draft([], { research: ["ignored"], reply: "Give the yearly figures and I will chart them." })] });
@@ -356,4 +370,94 @@ describe("asking for public facts", () => {
     expect(model.requests[0]!.user).toContain("Web search is not available");
     expect(result.reply).toMatch(/Give the yearly figures/);
   });
+});
+
+describe("asking about the selection", () => {
+  const nodeFor = (scene: Scene, path: string) => Object.entries(scene.nodes).find(([, n]) => "bind" in n && typeof n.bind === "string" && n.bind.startsWith(path))?.[0];
+
+  it("names what a selected element shows, and offers changes for it", async () => {
+    const scene = poster.scenes.a4!;
+    const headline = nodeFor(scene, "content:/blocks/headline")!;
+    const parts = focusOf(scene, poster.menu, headline);
+    expect(parts).toEqual([{ part: "block", id: "headline" }]);
+    expect(focusLabel(parts, poster.menu)).toBe('the headline "New opening hours"');
+    expect(suggestionsFor(poster.menu, poster.formats, parts)).toEqual(["Make it shorter", "Make it catchier", "Translate it into Hindi"]);
+    // A menu's dish list is its section; nothing selected gives suggestions for the whole design.
+    const shop = await makeProject(menu, ["a4"]);
+    const list = nodeFor(shop.scenes.a4!, "content:/sections/mains")!;
+    const section = focusOf(shop.scenes.a4!, shop.menu, list);
+    expect(focusLabel(section, shop.menu)).toBe("the Mains section");
+    expect(suggestionsFor(shop.menu, shop.formats, section)[0]).toBe("Sort these dishes by price, lowest first");
+    expect(suggestionsFor(poster.menu, poster.formats, [])).toContain("Add an Instagram story");
+    expect(focusOf(scene, poster.menu, "no-such-node")).toEqual([]);
+    // The owner's own figures are never offered an update from the web; credited ones are.
+    const sales = await loadMenu(join(FIXTURES, "festive-sales", "menu.json"));
+    const chartPart = [{ part: "block" as const, id: "sales" }];
+    expect(suggestionsFor(sales, ["a4"], chartPart, { search: true })).not.toContain("Bring it up to date from the web");
+    const credited = { ...sales, blocks: { ...sales.blocks, credit: { type: "text" as const, role: "fine-print" as const, text: "Source: mnre.gov.in" } }, blockOrder: [...sales.blockOrder, "credit"] };
+    expect(suggestionsFor(credited, ["a4"], chartPart, { search: true })).toContain("Bring it up to date from the web");
+  }, 60_000);
+
+  it("lets 'it' mean the selection, and tells the model what is selected", async () => {
+    const request = "Change it to: Closed on Sundays all day";
+    const change = draft([act({ type: "change-line", target: "sunday", line: line({ type: "body", text: "Closed on Sundays all day" }) })]);
+    // Not selected and not named: the owner's line stays.
+    expect(checkEdit(change, ctxOf(poster), request, source(request)).kept).toEqual(['Kept "Sunday: 9 am to 2 pm" as it was']);
+    const focused = { ...ctxOf(poster), focus: [{ part: "block" as const, id: "sunday" }], focusFormat: "a4" };
+    expect(checkEdit(change, focused, request, source(request)).actions).toHaveLength(1);
+
+    const e = new ProjectEditor(browser, structuredClone(poster));
+    const model = new ScriptedModel({ edit: [change] });
+    const result = await askForChange(model, { ...ctxOf(e.project), focus: focused.focus, focusFormat: "a4" }, request, (actions) => e.apply({ type: "batch", actions, author: "ai", source: { request } }));
+    expect(model.requests[0]!.user).toContain('The owner has selected the line "Sunday: 9 am to 2 pm" on the A4 poster (block id sunday)');
+    expect(result.changes).toEqual(['Changed "Sunday: 9 am to 2 pm"']);
+    expect((e.project.menu.blocks.sunday as { text: string }).text).toBe("Closed on Sundays all day");
+  }, 120_000);
+
+  it("never charts figures in different units, and a stat poster whose stats became a chart is a chart poster", async () => {
+    const exams = await makeProject(await loadMenu(join(FIXTURES, "exam-results", "menu.json")), ["a4"]);
+    const stats = exams.menu.blockOrder.filter((id) => exams.menu.blocks[id]!.type === "stat");
+    const focus = stats.map((id) => ({ part: "block" as const, id }));
+    // 412 students beside a 98.6% pass rate: no chart is offered.
+    expect(suggestionsFor(exams.menu, exams.formats, focus)).not.toContain("Replace these figures with one chart");
+    const request = "Replace these figures with one chart";
+    const rows = stats.map((id) => { const b = exams.menu.blocks[id] as { value: string; text: string }; return { label: b.text, value: Number(b.value.replace(/[^\d.]/g, "")), shown: b.value }; });
+    const chart = draft([...stats.map((id) => act({ type: "remove-line", target: id })), act({ type: "add-line", line: line({ type: "chart", text: "Results", rows }) })]);
+    const ctx = { ...ctxOf(exams), focus };
+    expect(checkEdit(chart, ctx, request, source(request + " Results 412 Students appeared 98.6% Passed 12 District toppers")).errors.join(" ")).toMatch(/mixes "412" and "98.6%"/);
+    // Figures in one unit chart fine, and the kind follows.
+    const same = draft([...stats.map((id) => act({ type: "remove-line", target: id })), act({ type: "add-line", line: line({ type: "chart", text: "Results", rows: [{ label: "Students appeared", value: 412, shown: null }, { label: "District toppers", value: 12, shown: null }] }) })]);
+    const ok = checkEdit(same, ctx, request, source(request + " Results 412 Students appeared 98.6% Passed 12 District toppers"));
+    expect(ok.errors).toEqual([]);
+    expect(ok.actions.at(-1)).toEqual({ type: "set-kind", kind: "chart" });
+  }, 60_000);
+
+  it("updates a chart from one page, in one kind of year, and its credit follows", async () => {
+    const e = new ProjectEditor(browser, structuredClone(poster));
+    const rows = [{ label: "2023", value: 72, shown: null }, { label: "2024", value: 97.9, shown: null }];
+    await e.apply({ type: "batch", author: "ai", source: { request: "Add a solar chart", pages: [{ title: "Old", url: "https://old.example/solar", content: "2023 72 GW 2024 97.9 GW" }] }, actions: [
+      { type: "add-block", block: { type: "chart", text: "Solar capacity", rows: rows.map(({ label, value }) => ({ label, value })) } },
+      { type: "add-block", block: { type: "text", role: "fine-print", text: "Source: old.example" } },
+    ] });
+    const idOf = (test: (b: Block) => boolean) => e.project.menu.blockOrder.find((id) => test(e.project.menu.blocks[id]!))!;
+    const solar = idOf((b) => b.type === "chart");
+    const creditId = idOf((b) => b.type === "text" && b.text.startsWith("Source:"));
+    const pages = [
+      { title: "New", url: "https://new.example/a", content: "Solar capacity 2025 129.9 GW, FY 2025-26 140 GW" },
+      { title: "Other", url: "https://other.example/b", content: "2026 150 GW" },
+    ];
+    const ctx = { ...ctxOf(e.project), source: { ...e.project.source, pages: [...e.project.source.pages, ...pages] }, focus: [{ part: "block" as const, id: solar }] };
+    const request = "Bring it up to date from the web";
+    const src = source([request, "Solar capacity 2023 72 2024 97.9 Source: old.example new.example", ...pages.map((p) => p.content)].join(" "));
+    const chart = (extra: typeof rows) => act({ type: "change-line", target: solar, line: line({ type: "chart", text: "Solar capacity", rows: [...rows, ...extra] }) });
+    const credit = act({ type: "change-line", target: creditId, line: line({ type: "fine-print", text: "Source: new.example" }) });
+    // A financial year beside calendar years, and new bars from two pages, are sent back.
+    expect(checkEdit(draft([chart([{ label: "FY 2025-26", value: 140, shown: null }])]), ctx, request, src).errors.join(" ")).toMatch(/mixes calendar years \("2023"\) and financial years \("FY 2025-26"\)/);
+    expect(checkEdit(draft([chart([{ label: "2025", value: 129.9, shown: null }, { label: "2026", value: 150, shown: null }])]), ctx, request, src).errors.join(" ")).toMatch(/takes its bars from different pages/);
+    // One more year from one page passes, and the credit line, though not asked about, names it.
+    const ok = checkEdit(draft([chart([{ label: "2025", value: 129.9, shown: null }]), credit]), ctx, request, src);
+    expect(ok.errors).toEqual([]);
+    expect(ok.kept).toEqual([]);
+    expect(ok.actions.map((x) => x.type)).toEqual(["set-block", "set-block"]);
+  }, 60_000);
 });

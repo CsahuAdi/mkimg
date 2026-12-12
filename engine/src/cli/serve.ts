@@ -5,6 +5,7 @@ import { GeminiModel } from "../llm/gemini";
 import { startServer } from "../server/server";
 import { GeminiImageGenerator } from "../assets/generate";
 import { TavilySearch } from "../brief/search";
+import { stockFromEnv } from "../assets/stock";
 
 /** Starts the editor's API (and the built app, if there is one). Usage: serve [port] */
 loadEnv();
@@ -21,6 +22,8 @@ const { browser } = await startServer(port, {
   // Facts the owner asks for but does not give (a chart of public figures) are looked up on the web.
   ...(process.env.TAVILY_API_KEY ? { search: new TavilySearch(process.env.TAVILY_API_KEY) } : {}),
   ...(hasKey ? { model: new GeminiModel() } : {}),
+  // Every new design opens with a stock photo: Pexels and Pixabay with their keys, and Openverse, which needs none.
+  stock: stockFromEnv(process.env),
   // Image backgrounds need image quota, which the free tier does not have; set GEMINI_IMAGE_MODEL to turn them on.
   ...(hasKey && process.env.GEMINI_IMAGE_MODEL ? { imageGenerator: new GeminiImageGenerator((process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY)!) } : {}),
 });

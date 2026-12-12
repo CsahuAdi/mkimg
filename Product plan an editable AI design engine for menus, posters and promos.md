@@ -18,7 +18,7 @@ We will build an AI design engine that composes menus, posters and promos from r
 
 Eight rules decide every design and engineering trade-off. If a feature breaks one, it needs a strong reason.
 
-1. **No generated pixels for text, faces, dishes or products.** Real photos, real fonts, real vector shapes for everything that says something. Generated backgrounds, textures, patterns and abstract mood images are allowed and on by default, because they show nothing the owner sells. Every generated image is stored as generated and is never placed where it would pass as the owner's dish, product, place or people.
+1. **No generated pixels for text, faces, or the owner's own dishes and products.** Real photos, real fonts, real vector shapes for everything that says something. Generated backgrounds, textures, patterns and abstract moods are allowed and on by default. So are generated scenes and objects that set the mood without being the owner's (lamps for a Diwali sale, solar panels for an energy chart, spices on a table), approved by the owner on 2026-12-12. Every generated image is stored as generated and credited as generated. None is placed where it would pass as the owner's dish, product, place or people.
 2. **The AI writes the scene; code writes the HTML.** The model never emits free-form markup. This keeps output consistent, checkable and editable.
 3. **Taste is a constraint, not a prompt.** Designer-built styles, curated font pairings, at most three colours, and a grid on every design. Gradients, drop shadows, emoji and centre-everything layouts are banned by default.
 4. **Content first.** Layout comes from how much content there is. A 40-item menu and an 8-item menu get different compositions.
@@ -266,13 +266,18 @@ Chooses a composition from the style's grammar and turns it into grid slots.
 Fills each image slot with a real, licensed, well-cropped image.
 
 - Each slot query carries subject, mood, orientation, aspect ratio and target palette.
-- Sources, in priority order: user uploads, brand kit, licensed and openly licensed stock (Openverse, which needs no key, is built; Pexels with a key comes next), then generated images.
-- Generated images, in two kinds. Patterns and textures (grain, dots, lines, waves) are drawn by code as vector art in the style's colours: free, instant and identical in every export. Abstract mood images and backgrounds come from an image model when one is configured, prompted for no text, no people, no food and no products.
+- Sources, in priority order: user uploads, brand kit, licensed and openly licensed stock (Openverse, which needs no key, is built; Pixabay and Pexels with a key come next), then generated images. Images are copied into the library, never hotlinked; web pages are never a source of images (principle 7).
+- Generated images, in two kinds. Patterns and textures (grain, dots, lines, waves) are drawn by code as vector art in the style's colours: free, instant and identical in every export. Backgrounds, moods and scenes come from an image model when one is configured: Cloudflare Workers AI (FLUX.1 schnell, free daily allowance) first, then Gemini when its key has image quota. Prompts forbid text, people and the owner's own dishes and products.
 - A background sits behind every page of every format under a wash of the paper colour. Unless the owner sets the wash, each format gets the lightest wash under which every line of text passes the contrast check, measured over the real background.
 - Candidates are ranked by an image–text embedding for subject match, plus colour harmony with the palette.
 - Processing: crop around the focal point to the slot's aspect ratio, background removal for cutouts, colour grading or duotone to match the palette, and a resolution check against print size.
 - Every asset stores its source and licence for the user's records.
 - For named dishes, prefer the restaurant's own photos. A stock photo of a dish shown as theirs misleads diners, so stock is used for mood, ingredients and textures.
+- Pictures and vectors in every design, in four steps (asked for on 2026-12-12):
+  1. Pictures by default. The brief names what a picture should show: a scene, place or mood, never one of the owner's named dishes or products. Each design's photo slot is filled from stock before the owner first sees it, ranked by fit to the slot, resolution for the format and how well it matches. The owner can swap it, and nothing prints "Your photo here". Built on 2026-12-12: when a library has nothing for every word, fewer words and then any shape are tried; results tagged with people, the military or weapons are dropped, since people would pass as the owner's staff; a stock photo is copied in at creation, not as an undo step.
+  2. Vectors. Icons beside stats, steps, dates, places, calls to action and contact lines, plus ornaments (dividers, frames, corner pieces, offer bursts, festival motifs). They come from open-licensed icon sets bundled with the engine and from shapes drawn by code in the style's colours, and the owner can change or remove each one.
+  3. Generated pictures. When stock has nothing that fits, or the owner asks, the image model draws a scene or mood under principle 1, stored and credited as generated.
+  4. Finishing. Images are graded or duotoned to the palette, cut out where a design needs it, and checked for print resolution and for text contrast over them. Changes can be asked for in words ("use a warmer photo", "add an icon to each step").
 
 ### 5. Text fitter
 
@@ -324,7 +329,12 @@ A web canvas showing the same HTML, made editable.
   - Figures are copied exactly and labelled with what the page says they count ("added each year" is not total capacity).
   - A "Source:" line goes last and is added only with the figures it credits. The pages used join the project's sources, so a later request can use them without searching again; figures taken from saved pages are pointed out too.
   - If the search finds nothing, the rest of the request is still made and the reply says what is missing.
-  Guards that came from live runs: a change to the owner's own lines is left out unless the request is about them. A removal needs a word such as remove or replace, and the kind changes only when a kind is named. A new figure written over one of the owner's lines is added after it instead. Figures added together stay together, nothing new goes above the headline unless asked, and a bar may not be labelled with its own figure. Built (step 3 of editing). Planned: scope to the selection and suggestions (step 4).
+  Guards that came from live runs: a change to the owner's own lines is left out unless the request is about them. A removal needs a word such as remove or replace, and the kind changes only when a kind is named. A new figure written over one of the owner's lines is added after it instead. Figures added together stay together, nothing new goes above the headline unless asked, and a bar may not be labelled with its own figure. Built (step 3 of editing).
+- Asking about the selection. With an element selected (a line, a section, a chart, the stats), the ask box shows "About the chart" and "this", "it" and "these" in the request mean that element; the selected line may change without being named. Under the box sit up to four suggestions written for what is selected, offered only where they can work:
+  - "Replace these figures with one chart" only when the figures share a unit.
+  - "Bring it up to date from the web" only for figures a page was credited for, never for the owner's own.
+  - With nothing selected, suggestions for the whole design, such as a catchier headline, an Instagram story or a darker accent.
+  Guards that came from live runs: a chart never mixes units, or calendar and financial years, and bars found on the web come from one page. When a stats poster's figures become a chart, the poster becomes a chart poster. A change that leaves everything as it was is reported as no change. A request for the latest figures always searches, and the "Source:" line is rewritten to name the pages used. Built (step 4 of editing).
 - Every action is a patch, giving undo, redo and version history, with each change marked as the user's or the AI's.
 - Works on phone, tablet and desktop; the layout per device is in Product experience.
 

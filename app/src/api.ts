@@ -94,9 +94,9 @@ export const api = {
   projects: () => call<{ projects: (Pick<Project, 'id' | 'name' | 'formats' | 'style' | 'updatedAt'> & { kind: ContentKind })[] }>('/api/projects'),
   project: (id: string) => call<ProjectView>(`/api/projects/${id}`),
   brief: (text: string, kind?: ContentKind) => call<{ brief: Brief }>('/api/brief', { body: { text, ...(kind ? { kind } : {}) } }),
-  create: (args: { menu: Brief['menu']; formats: string[]; style: string; menuUrl?: string; ai: boolean; source?: { text: string; pages: { title: string; url: string; content: string }[]; requests: string[] } }) =>
+  create: (args: { menu: Brief['menu']; formats: string[]; style: string; menuUrl?: string; picture?: string; ai: boolean; source?: { text: string; pages: { title: string; url: string; content: string }[]; requests: string[] } }) =>
     call<ProjectView>('/api/projects', { body: args }),
-  ask: (id: string, request: string) => call<ProjectView & AskReply>(`/api/projects/${id}/ask`, { body: { request } }),
+  ask: (id: string, request: string, focus?: { format: string; node: string }) => call<ProjectView & AskReply>(`/api/projects/${id}/ask`, { body: { request, ...(focus ? { focus } : {}) } }),
   /** A change to the content still being checked, before there is a design. */
   askBrief: (args: { request: string; menu: Brief['menu']; formats: string[]; style: string; input?: string; sources?: { title: string; url: string; content: string }[]; requests?: string[] }) =>
     call<{ menu: Brief['menu']; formats: Brief['formats']; style: Brief['style']; sources: { title: string; url: string; content: string }[]; requests: string[]; notes: string[] } & AskReply>('/api/brief/ask', { body: args }),

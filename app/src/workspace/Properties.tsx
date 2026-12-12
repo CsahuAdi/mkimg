@@ -183,7 +183,7 @@ function Photo(props: { project: Project; scene: Scene; assetKey: string; box?: 
         <ImagePicker
           projectId={props.project.id}
           aspect={props.box ? aspectOf(props.box.w, props.box.h) : 'wide'}
-          query={props.project.menu.title}
+          query={props.project.picture ?? props.project.menu.title}
           onPick={(a) => {
             setPicking(false)
             props.act({ type: 'set-photo', asset: a })

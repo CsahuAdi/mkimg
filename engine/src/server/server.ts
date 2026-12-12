@@ -22,11 +22,13 @@ import { getStyle, styles } from "../styles";
 import { EditorAction, exportProject, newProject, openIssues, ProjectEditor, ProjectStore } from "../project/editor";
 import { ContentAction, contentOps, SourcePage, type ProjectIssue, type ProjectSource } from "../project/project";
 import { askForChange, type EditResult } from "../project/ask";
+import { focusOf } from "../project/focus";
 import { editMenu } from "../patch/apply";
 import { loadMenu } from "../fixtures/load";
 import { KINDS, kindOf } from "../kinds";
 import { AssetError, AssetStore, MAX_ASSET_BYTES, sceneAsset, sniffImage } from "../assets/store";
-import { importStock, searchStock, type StockFetch } from "../assets/stock";
+import { openverse, StockLibrary, type StockFetch } from "../assets/stock";
+import { choosePicture, fallbackSubject, namesOwnItem } from "../assets/pictures";
 import { generateBackground, type ImageGenerator } from "../assets/generate";
 import { PATTERN_IDS, PATTERN_NAMES } from "../assets/patterns";
 
@@ -50,6 +52,11 @@ export interface ServerOptions {
   search?: SearchTool;
   /** Stands in for the network in stock searches (tests). */
   stockFetch?: StockFetch;
+  /**
+   * Stock libraries for the photo panel, and for the photo every new design opens with. Without it the
+   * panel searches Openverse and new designs keep their photo placeholder.
+   */
+  stock?: StockLibrary;
   /** The address to listen on; every interface when left out, so other devices on the network can open it. */
   host?: string;
 }
@@ -58,7 +65,11 @@ export interface ServerOptions {
 const ASPECTS = { "1:1": 1, "4:5": 0.8, "3:4": 0.75, "9:16": 0.5625, "16:9": 16 / 9 } as const;
 const nearestAspect = (ratio: number) => (Object.entries(ASPECTS) as [keyof typeof ASPECTS, number][]).sort((a, b) => Math.abs(Math.log(a[1] / ratio)) - Math.abs(Math.log(b[1] / ratio)))[0]![0];
 
-const AskBody = z.object({ request: z.string().trim().min(1).max(2_000) });
+const AskBody = z.object({
+  request: z.string().trim().min(1).max(2_000),
+  /** What is selected on the canvas: "this" in the request. */
+  focus: z.object({ format: z.string().min(1), node: z.string().min(1) }).optional(),
+});
 
 /** What an asked-for change tells the owner, or why it could not be made. */
 function asked(result: EditResult<unknown>) {
@@ -78,6 +89,8 @@ const CreateProject = z.object({
   style: z.enum(STYLE_IDS),
   menuUrl: z.url().optional(),
   accentColor: z.string().optional(),
+  /** What the photo should show, as a stock search (the brief's picture). */
+  picture: z.string().trim().max(100).optional(),
   /** What the content was read from, kept so later changes can be checked against it. */
   source: z.object({ text: z.string().max(20_000).default(""), pages: z.array(SourcePage).max(20).default([]), requests: z.array(z.string().max(2_000)).max(50).default([]) }).optional(),
   /** Plan and review the layouts with the model (several requests per format) instead of the rules. */
@@ -100,6 +113,7 @@ export async function startServer(port: number, options: ServerOptions) {
   const browser = options.browser ?? (await launchBrowser());
   const store = new ProjectStore(options.dataDir);
   const assets = new AssetStore(options.assetsDir ?? join(options.dataDir, "assets"));
+  const stock = options.stock ?? new StockLibrary([openverse(options.stockFetch ? { fetch: options.stockFetch } : {})]);
   const editors = new Map<string, ProjectEditor>();
   const fontCache = new Map<string, string>();
 
@@ -189,7 +203,7 @@ export async function startServer(port: number, options: ServerOptions) {
       async (req) => {
         const args = CreateProject.parse(await body(req));
         if (args.ai && !options.model) throw new HttpError(503, "No model is set up for AI layouts");
-        const brief: Brief = { menu: args.menu, formats: args.formats, style: args.style, styleFromOwner: true, tone: [], questions: [], assumptions: [], ...(args.menuUrl ? { menuUrl: args.menuUrl } : {}), ...(args.accentColor ? { accentColor: args.accentColor } : {}) };
+        const brief: Brief = { menu: args.menu, formats: args.formats, style: args.style, styleFromOwner: true, tone: [], questions: [], assumptions: [], ...(args.menuUrl ? { menuUrl: args.menuUrl } : {}), ...(args.accentColor ? { accentColor: args.accentColor } : {}), ...(args.picture ? { picture: args.picture } : {}) };
         return create(brief, args.ai, args.source);
       },
     ],
@@ -227,12 +241,14 @@ export async function startServer(port: number, options: ServerOptions) {
       async (req, m) => {
         // A change asked for in words: made as one undo step, or not at all.
         if (!options.model) throw new HttpError(503, "No model is set up: add GEMINI_API_KEY to engine/.env");
-        const { request } = AskBody.parse(await body(req));
+        const { request, focus } = AskBody.parse(await body(req));
         const e = await editorFor(m[1]!);
         const p = e.project;
+        const scene = focus ? p.scenes[focus.format] : undefined;
+        const parts = scene && focus ? focusOf(scene, p.menu, focus.node) : [];
         const result = await askForChange(
           options.model,
-          { menu: p.menu, formats: p.formats, style: p.style, scenes: p.scenes, source: p.source },
+          { menu: p.menu, formats: p.formats, style: p.style, scenes: p.scenes, source: p.source, ...(parts.length ? { focus: parts, focusFormat: focus!.format } : {}) },
           request,
           (actions, pages) => e.apply({ type: "batch", actions, author: "ai", source: { request, pages } }),
           options.search ? { search: options.search } : {},
@@ -334,7 +350,7 @@ export async function startServer(port: number, options: ServerOptions) {
       async (req) => {
         const q = new URL(req.url!, "http://x").searchParams;
         const aspect = z.enum(["wide", "tall", "square"]).optional().parse(q.get("aspect") ?? undefined);
-        return { results: await searchStock(q.get("q") ?? "", { ...(aspect ? { aspect } : {}), ...(options.stockFetch ? { fetch: options.stockFetch } : {}) }) };
+        return { results: await stock.search(q.get("q") ?? "", aspect ? { aspect } : {}) };
       },
     ],
     [
@@ -342,7 +358,7 @@ export async function startServer(port: number, options: ServerOptions) {
       /^\/api\/stock\/import$/,
       async (req) => {
         const { id } = z.object({ id: z.string() }).parse(await body(req));
-        const record = await importStock(assets, id, options.stockFetch ? { fetch: options.stockFetch } : {});
+        const record = await stock.import(assets, id);
         return { ...record, asset: sceneAsset(record) };
       },
     ],
@@ -392,11 +408,26 @@ export async function startServer(port: number, options: ServerOptions) {
       issues[s.format] = s.issues.map((i) => ({ kind: i.kind, ...(i.nodeId ? { nodeId: i.nodeId } : {}), ...(i.itemId ? { itemId: i.itemId } : {}), detail: i.detail }));
     }
     if (Object.keys(scenes).length === 0) throw new HttpError(422, "No format could be laid out");
-    const project = newProject({ menu: brief.menu, style: brief.style, scenes, issues, ...(source ? { source } : {}) });
+    const project = newProject({ menu: brief.menu, style: brief.style, scenes, issues, ...(source ? { source } : {}), picture: brief.picture && !namesOwnItem(brief.picture, brief.menu) ? brief.picture : fallbackSubject(brief.menu) });
     await store.save(project);
     const e = new ProjectEditor(browser, project, (p) => store.save(p), assets);
     editors.set(project.id, e);
-    return { ...view(e), failed };
+    const notes = options.stock ? await startingPicture(e, project.picture) : [];
+    return { ...view(e), failed, notes };
+  }
+
+  /** The photo a new design opens with, from stock, so nothing prints "Your photo here". */
+  async function startingPicture(e: ProjectEditor, subject?: string): Promise<string[]> {
+    const p = e.project;
+    try {
+      const chosen = await choosePicture({ stock: options.stock!, store: assets, menu: p.menu, scenes: p.scenes, ...(subject ? { subject } : {}) });
+      if (!chosen) return [];
+      await e.applyAtStart({ type: "set-photo", asset: sceneAsset(chosen.record) });
+      return [`The photo is a stock picture found for "${chosen.subject}"${chosen.record.credit ? "; its credit goes in credits.txt on export" : ""}. Change it in the photo panel`];
+    } catch {
+      // Stock being down never stops a design: the placeholder stays.
+      return [];
+    }
   }
 
   const server = createServer(async (req, res) => {

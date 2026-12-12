@@ -56,6 +56,11 @@ export const BriefDraft = z.object({
   style: z.enum(STYLE_IDS).nullable(),
   accentColor: z.string().nullable().describe("A brand colour the owner gave, as #RRGGBB; null if none"),
   menuUrl: z.string().nullable().describe("A URL for the full list online, only if the input gives one"),
+  picture: z
+    .string()
+    .nullable()
+    .default(null)
+    .describe("A stock photo search, 2 to 5 words, for the design's photo: a scene, place, season, objects or ingredients that set the mood; never one of the owner's named dishes or products"),
   writeDescriptions: z.boolean().describe("True only if the owner explicitly asked for dish descriptions to be written"),
   research: z
     .array(z.string())
@@ -75,6 +80,8 @@ export interface Brief {
   styleFromOwner: boolean;
   accentColor?: string;
   menuUrl?: string;
+  /** What the design's photo should show, as a stock search: a scene or mood, never the owner's own dish or product. */
+  picture?: string;
   tone: string[];
   questions: BriefDraft["questions"];
   assumptions: string[];

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, type Meta, type ProjectView } from '../api'
 import { formatName, issueText } from '../describe'
-import type { EditorAction, Rect, Scene } from '../engine'
+import { focusLabel, focusOf, suggestionsFor, type EditorAction, type Rect, type Scene } from '../engine'
 import { Logo } from '../screens/Onboarding'
 import { pagePx } from '../ScenePreview'
 import { AskBar } from './AskBar'
@@ -73,12 +73,19 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
     [project.id, say],
   )
 
+  // What a request is about: the selection, as the content it shows.
+  const focus = selected && project.scenes[format] ? focusOf(project.scenes[format]!, project.menu, selected) : []
+  const scope = focusLabel(focus, project.menu)
+  const suggestions = suggestionsFor(project.menu, project.formats, focus, { search: props.meta.search })
+
   // A change asked for in words: one undo step, listed under the box.
   const ask = async (request: string) => {
     setPending((n) => n + 1)
     try {
-      const next = await api.ask(project.id, request)
+      const next = await api.ask(project.id, request, focus.length && selected ? { format, node: selected } : undefined)
       setView(next)
+      // A selection that the change took away is let go.
+      if (selected && !next.project.scenes[format]?.nodes[selected]) setSelected(undefined)
       const added = next.project.formats.find((f) => !project.formats.includes(f))
       if (added) {
         setFormat(added)
@@ -95,6 +102,11 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
     setOptimistic({ ...scene, nodes: { ...scene.nodes, [id]: { ...node, placement: 'manual', frame: { ...rect, rotation: 0 } } } })
     act({ type: 'move-node', format, node: id, rect, snapped })
   }
+
+  // What the new design opened with (its stock photo, say) is told once.
+  useEffect(() => {
+    if (props.initial.notes?.length) say(props.initial.notes.join('. '))
+  }, [props.initial, say])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -253,8 +265,11 @@ export function Workspace(props: { meta: Meta; initial: ProjectView; onHome: () 
             onAsk={ask}
             onUndo={() => act({ type: 'undo' })}
             busy={pending > 0}
+            scope={scope || undefined}
+            onClearScope={() => setSelected(undefined)}
+            suggestions={suggestions}
             unavailable={props.meta.ai ? undefined : 'Asking for changes needs a Gemini key in engine/.env'}
-            placeholder={project.menu.blockOrder.length ? `Ask for a change: ${props.meta.search ? '"add a chart of India\'s solar capacity by year"' : '"add a chart of these figures"'}, "make it an event poster", "use dark blue"` : 'Ask for a change: "add Kulfi to desserts at 120", "make it two columns", "add an Instagram story"'}
+            placeholder={scope ? `Ask for a change to ${scope}` : project.menu.blockOrder.length ? `Ask for a change: ${props.meta.search ? '"add a chart of India\'s solar capacity by year"' : '"add a chart of these figures"'}, "make it an event poster", "use dark blue"` : 'Ask for a change: "add Kulfi to desserts at 120", "make it two columns", "add an Instagram story"'}
           />
           <footer className="stage-foot">
             <button className="btn btn-small btn-icon" onClick={() => setZoom(Math.max(0.1, scale / 1.25))} title="Zoom out">

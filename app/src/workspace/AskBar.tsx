@@ -21,21 +21,26 @@ export function AskBar(props: {
   unavailable?: string
   placeholder: string
   busy?: boolean
+  /** What the request is about: the selection, in words. */
+  scope?: string
+  onClearScope?: () => void
+  /** Changes worth one click, sent as if typed. */
+  suggestions?: string[]
 }) {
   const [request, setRequest] = useState('')
   const [asking, setAsking] = useState(false)
   const [outcome, setOutcome] = useState<AskOutcome & { request: string }>()
   const [error, setError] = useState<string>()
 
-  const send = async () => {
-    const text = request.trim()
+  const send = async (typed?: string) => {
+    const text = (typed ?? request).trim()
     if (!text || asking) return
     setAsking(true)
     setError(undefined)
     setOutcome(undefined)
     try {
       setOutcome({ ...(await props.onAsk(text)), request: text })
-      setRequest('')
+      if (typed === undefined) setRequest('')
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -45,6 +50,25 @@ export function AskBar(props: {
 
   return (
     <div className="ask">
+      {(props.scope || (props.suggestions?.length ?? 0) > 0) && !props.unavailable && (
+        <div className="ask-scope">
+          {props.scope && (
+            <span className="ask-about">
+              About {props.scope}
+              {props.onClearScope && (
+                <button type="button" title="Ask about the whole design" onClick={props.onClearScope}>
+                  ×
+                </button>
+              )}
+            </span>
+          )}
+          {props.suggestions?.map((s) => (
+            <button key={s} type="button" className="suggest" disabled={asking || props.busy} onClick={() => send(s)}>
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
       <form
         className="ask-row"
         onSubmit={(e) => {

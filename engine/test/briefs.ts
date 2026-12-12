@@ -47,6 +47,7 @@ export function draft(over: Partial<BriefDraft> = {}): BriefDraft {
     style: "editorial-warm",
     accentColor: null,
     menuUrl: null,
+    picture: null,
     writeDescriptions: false,
     research: [],
     questions: [],

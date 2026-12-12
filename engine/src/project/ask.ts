@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { draftBlock } from "../brief/parser";
-import { numbersIn, source, tokens, type Source } from "../brief/guards";
+import { mixedUnits, numbersIn, source, tokens, type Source } from "../brief/guards";
 import { BriefDraft, STYLE_IDS } from "../brief/schema";
 import { gather, SearchError, siteName, sourcesText, type SearchResult, type SearchTool } from "../brief/search";
 import { defaultPlan } from "../compose/auto";
@@ -12,6 +12,7 @@ import { editMenu, EditRejected } from "../patch/apply";
 import { blockStrings, CONTENT_KINDS, type Block, type MenuDocument, type Scene } from "../schema";
 import { styles } from "../styles";
 import { EditorAction, type BatchAction } from "./editor";
+import { focusLabel, type FocusPart } from "./focus";
 import { contentOps, ContentAction, type ProjectSource, type SourcePage } from "./project";
 
 /**
@@ -41,6 +42,7 @@ Do what is asked, and only that
 Words and figures
 - Copy every name, line, figure, price and date from the request, the owner's text, the sources or the content as it is now. Never estimate, compute, round, total or invent one.
 - When the request needs a fact about the owner's own business that nobody gave (a price, a date, an address, a phone number), make no action for it and ask for it in reply.
+- When it asks for the latest figures, or to update or check figures from the web ("bring it up to date", "latest from the web"), always list searches in research, even when sources are given: those may be out of date.
 - When it asks to show public facts nobody gave (a country's solar capacity by year, a scheme's numbers, a festival's dates), never ask the owner for them: list up to three web searches in research, specific, with the place and the latest year, as a person would type them ("India solar installed capacity by year 2025"), and make no actions yet. The pages found come back to you, and you then make the whole change from them. Never research the owner's own facts.
 - New words only when the owner asks for them ("write", "reword", "make it catchier", "shorter", "translate", "add descriptions"): then write them, set rewrite to true, and keep every figure exactly as it is.
 
@@ -142,6 +144,10 @@ export interface EditContext {
   /** The project's scenes, for layouts and colours; absent for a brief, which has no layout yet. */
   scenes?: Record<string, Scene>;
   source: ProjectSource;
+  /** What the owner has selected on the canvas, which "this" and "it" in the request refer to. */
+  focus?: FocusPart[];
+  /** The format the selection is on. */
+  focusFormat?: string;
 }
 
 export interface EditAttempt {
@@ -170,14 +176,16 @@ export interface EditResult<R> {
 }
 
 /** Words that ask for new words to be written rather than copied. */
-const WRITE_ASK = /\b(write|rewrite|re-?word|rephrase|catchier|punchier|snappier|shorter|shorten|longer|translate|improve|polish|describe|descriptions?|tagline|slogan|wording|word it|come up with|suggest)\b/i;
+const WRITE_ASK = /\b(write|rewrite|re-?word|rephrase|catchier|punchier|snappier|shorter|shorten|longer|translate|improve|polish|describe|descriptions?|tagline|slogan|wording|word it|come up with|suggest|more (?:urgent|friendly|formal|exciting|inviting|polite|fun|professional))\b/i;
 const DIET_WORDS = /\b(veg|vegetarian|vegan|non[\s-]?veg|egg|eggless)\b/i;
+/** Words that ask for figures newer than the ones the design has. */
+const UPDATE_ASK = /\b(latest|up to date|up-to-date|update|current|newest|recent|refresh|from the web|online)\b/i;
 /** Words that ask for something to go. Without one, nothing the owner made is removed. */
 const REMOVE_ASK = /\b(remove|delete|drop|take (?:out|off|away)|get rid|without|no more|no longer|replace|instead|only|clear|cut|swap|shorter|shorten|fewer|less)\b/i;
 /** Words that name another kind of design. */
 const KIND_ASK = /\b(menu|price ?list|rate card|(?:offer|event|sale|stats?|chart) poster|announcement|notice|infographic|kind|turn (?:it|this) into|convert|make (?:it|this) (?:an?|into))\b/i;
 /** Words that ask for the whole design to change, so any line may. */
-const WHOLE_ASK = /\b(all|every|everything|whole|each|entire|redo|rewrite|reword|translate|catchier|punchier|snappier|shorter|shorten|tone|formal|casual)\b/i;
+const WHOLE_ASK = /\b(everything|whole|entire|redo|rewrite|reword|translate|catchier|punchier|snappier|shorter|shorten|tone|formal|casual)\b|\b(?:all|every|each) (?:the |of the )?(?:lines?|text|words?|wording)\b/i;
 /** What the owner may call each kind of line. */
 const LINE_WORDS: Record<string, RegExp> = {
   headline: /\b(headline|heading|title|main line|header)\b/i,
@@ -216,7 +224,12 @@ export async function askForChange<R>(
   apply: (actions: Action[], pages: SourcePage[]) => Promise<R>,
   options: { retries?: number; search?: SearchTool } = {},
 ): Promise<EditResult<R>> {
-  const first = await answer(model, ctx, request, apply, { retries: options.retries, research: Boolean(options.search) });
+  let first = await answer(model, ctx, request, apply, { retries: options.retries, research: Boolean(options.search) });
+  // The latest figures were asked for and nothing was looked up or changed: the saved pages may be out of date.
+  if (options.search && !first.research.length && first.result.applied === undefined && UPDATE_ASK.test(request)) {
+    const again = await answer(model, ctx, request, apply, { retries: options.retries, research: true, note: "The owner asks for the latest figures, which may differ from the saved pages: list in research the web searches that would find them, and make no actions yet." });
+    first = { ...again, result: { ...again.result, attempts: [...first.result.attempts, ...again.result.attempts], usage: [...first.result.usage, ...again.result.usage] } };
+  }
   const wanted = first.research;
   if (!options.search || !wanted.length) return first.result;
   const searched = wanted.slice(0, 3);
@@ -273,11 +286,12 @@ async function answer<R>(
       attempts.push({ draft, errors: [] });
       return { result: { actions: [], changes: [], reply: "", written: [], notes: [], attempts, usage }, research: draft.research };
     }
-    const { actions, errors, written, kept } = checkEdit(draft, ctx, request, src);
+    const { actions, errors, written, kept, unchanged, menu: after } = checkEdit(draft, ctx, request, src);
     const keptNote = !kept.length ? [] : kept.length > 2 ? ["Kept the rest of your design as it was: the request did not ask to change it"] : [`${kept.join("; ")}: the request did not ask to change ${kept.length === 1 ? "it" : "them"}`];
     if (errors.length === 0 && actions.length === 0) {
       attempts.push({ draft, errors: [] });
-      return done({ reply: draft.reply.trim() || "Nothing was changed: say what you would like different." });
+      const nothing = unchanged ? "That is already how it is, so nothing was changed." : "Nothing was changed: say what you would like different.";
+      return done({ reply: draft.reply.trim() || nothing });
     }
     if (errors.length === 0) {
       const used = opts.fresh ? creditedPages(actions, ctx.menu, opts.fresh) : [];
@@ -287,7 +301,7 @@ async function answer<R>(
         // Figures taken from pages saved earlier are pointed out too, not only those from a search just now.
         const fromPages = opts.fresh ? [] : pageSites(actions, ctx, request);
         const pageNote = fromPages.length ? [`The new figures come from ${fromPages.join(", ")}; check them before you publish`] : [];
-        return done({ applied, actions, changes: describeChanges(actions, ctx.menu), reply: draft.reply.trim(), written, notes: [...keptNote, ...pageNote], ...(opts.fresh ? { found: used } : {}) });
+        return done({ applied, actions, changes: describeChanges(actions, ctx.menu, after), reply: draft.reply.trim(), written, notes: [...keptNote, ...pageNote], ...(opts.fresh ? { found: used } : {}) });
       } catch (err) {
         if (!(err instanceof EditRejected)) throw err;
         errors.push(err.message);
@@ -407,6 +421,13 @@ ${sourcesText(opts.fresh)}
       : opts.research
         ? ""
         : "\n\nWeb search is not available: leave research empty, and ask the owner in reply for public facts nobody gave.";
+  const selected = ctx.focus?.length
+    ? `
+
+<selected>
+The owner has selected ${focusLabel(ctx.focus, menu)}${ctx.focusFormat ? ` on the ${formatLabel(menu.kind, ctx.focusFormat as FormatId)}` : ""} (${ctx.focus.map((p) => ("id" in p ? `${p.part} id ${p.id}` : p.part)).join(", ")}). "This", "it", "these" and "here" in the request mean the selection, and a request that names nothing else is about it.
+</selected>`
+    : "";
   const brief = ctx.scenes ? "" : "\n\nThis is still being checked before it is designed: there are no layouts, pages or colours yet, so leave set-layout, set-pages and set-colours out.";
   return `<content>
 ${JSON.stringify(content, null, 1)}
@@ -414,7 +435,7 @@ ${JSON.stringify(content, null, 1)}
 
 <look>
 ${JSON.stringify(look, null, 1)}
-</look>${owner}${pages}${earlier}${brief}${search}
+</look>${owner}${pages}${earlier}${selected}${brief}${search}
 
 What the owner asks now, in their own words:
 <request>
@@ -456,7 +477,7 @@ function lineName(b: Block | undefined): string {
  * The draft's actions as editor actions, each checked: its ids and fields, then its words and
  * figures against the sources, then the content edits tried in order on a copy of the content.
  */
-export function checkEdit(draft: EditDraft, ctx: EditContext, request: string, src: Source): { actions: Action[]; errors: string[]; written: string[]; kept: string[] } {
+export function checkEdit(draft: EditDraft, ctx: EditContext, request: string, src: Source): { actions: Action[]; errors: string[]; written: string[]; kept: string[]; unchanged: number; menu: MenuDocument } {
   const errors: string[] = [];
   const written: string[] = [];
   // Changes the request did not ask for are left out, not sent back: the owner's own line simply stays.
@@ -468,7 +489,15 @@ export function checkEdit(draft: EditDraft, ctx: EditContext, request: string, s
     if (!ContentAction.safeParse(a).success) return true;
     try {
       const before = new Set(menu.blockOrder);
-      menu = editMenu(menu, contentOps(menu, a as ContentAction), "ai");
+      const next = editMenu(menu, contentOps(menu, a as ContentAction), "ai");
+      // A change that leaves the content as it was is no change, and is not reported as one.
+      const { history: _h, ...was } = menu;
+      const { history: _n, ...now } = next;
+      if (JSON.stringify(was) === JSON.stringify(now)) {
+        unchanged++;
+        return false;
+      }
+      menu = next;
       if (a.type === "add-block") {
         const id = menu.blockOrder.find((b) => !before.has(b));
         if (id) lastAdded[a.block.type] = id;
@@ -481,6 +510,9 @@ export function checkEdit(draft: EditDraft, ctx: EditContext, request: string, s
     }
   };
   const actions: Action[] = [];
+  let unchanged = 0;
+  let own: Source | undefined;
+  const ownSource = () => (own ??= editSource(ctx, request, { pages: false }));
   const mayWrite = draft.rewrite && WRITE_ASK.test(request);
   let menu = ctx.menu;
 
@@ -520,6 +552,17 @@ export function checkEdit(draft: EditDraft, ctx: EditContext, request: string, s
           if (!numbersIn(r.shown).has(r.value)) errors.push(`"${r.label}" shows "${r.shown}" but its bar is drawn from ${r.value}; value must be the number in shown`);
         }
       }
+      // Bars that nobody typed come from one page, so they compare (one period, one measure).
+      const own = ownSource();
+      const looked = b.rows.map((r) => r.value).filter((v) => !own.numbers.has(v));
+      if (looked.length && ctx.source.pages.length && !ctx.source.pages.some((p) => { const n = numbersIn(p.content); return looked.every((v) => n.has(v)); })) {
+        errors.push(`The chart "${b.text ?? ""}" takes its bars from different pages; take every bar from one page so they compare (one period, one measure)`);
+      }
+      const calendar = b.rows.find((r) => /^(?:CY\s*)?(?:19|20)\d\d$/i.test(r.label.trim()));
+      const financial = b.rows.find((r) => /\bFY\b|^(?:19|20)\d\d\s*[-–/]\s*\d{2,4}$/i.test(r.label.trim()));
+      if (calendar && financial) errors.push(`The chart "${b.text ?? ""}" mixes calendar years ("${calendar.label}") and financial years ("${financial.label}"); use one kind of year for every bar`);
+      const mixed = mixedUnits(b.rows);
+      if (mixed) errors.push(`The chart "${b.text ?? ""}" mixes ${mixed}: its bars must measure one thing in one unit. Keep figures that do not compare as separate stats`);
     } else {
       for (const s of blockStrings(b)) words(what, s, part);
     }
@@ -555,7 +598,7 @@ export function checkEdit(draft: EditDraft, ctx: EditContext, request: string, s
     switch (d.type) {
       case "set-business-name": {
         const text = need(d, d.text?.trim() ?? null, "text");
-        if (!/\b(name|named|call(?:ed)?|business|shop|store|brand|company|restaurant|title|rename)\b/i.test(request) && !WHOLE_ASK.test(request)) {
+        if (!/\b(name|named|call(?:ed)?|business|shop|store|brand|company|restaurant|title|rename)\b/i.test(request) && !WHOLE_ASK.test(request) && !ctx.focus?.some((p) => p.part === "name")) {
           kept.push("Kept the business name");
           continue;
         }
@@ -596,7 +639,9 @@ export function checkEdit(draft: EditDraft, ctx: EditContext, request: string, s
         }
         // A line the owner made changes only when the request is about it. Something new written
         // over it (a stat where a line was) is added after it instead; a rewording is left out.
-        if (old && id && ctx.menu.blocks[id] && !mentions(request, old)) {
+        // A credit line always follows the figures it credits.
+        const credit = old && block && isCredit(old) && isCredit(block);
+        if (!credit && old && id && ctx.menu.blocks[id] && !mentions(request, old) && !ctx.focus?.some((p) => p.part === "block" && p.id === id)) {
           const role = (b: Block) => (b.type === "text" ? b.role : b.type);
           if (block && role(block) !== role(old)) {
             blockWords(block, lineName(block));
@@ -755,10 +800,16 @@ export function checkEdit(draft: EditDraft, ctx: EditContext, request: string, s
   }
   // A kind built around a figure needs that figure.
   const has = (type: string) => menu.blockOrder.some((id) => menu.blocks[id]?.type === type);
+  // Stats that became a chart make a chart poster, and the other way round, as the brief settles it.
+  const follow = menu.kind === "stats" && !has("stat") && has("chart") ? "chart" : menu.kind === "chart" && !has("chart") && has("stat") ? "stats" : undefined;
+  if (follow && errors.length === 0) {
+    const a: Action = { type: "set-kind", kind: follow };
+    if (tryContent(a, "set-kind", null)) actions.push(a);
+  }
   if (menu.kind !== ctx.menu.kind && ((menu.kind === "chart" && !has("chart")) || (menu.kind === "stats" && !has("stat")))) {
     errors.push(`A ${KINDS[menu.kind].name.toLowerCase()} needs ${menu.kind === "chart" ? "a chart" : "stats"} with figures the owner gave; add them, or leave the kind as it is and say in reply what is needed`);
   }
-  return { actions, errors, written: [...new Set(written)], kept };
+  return { actions, errors, written: [...new Set(written)], kept, unchanged, menu };
 }
 
 const FIGURES = new Set(["stat", "chart", "steps", "table"]);
@@ -780,10 +831,11 @@ function lineRef(b: Block | undefined): string {
 }
 
 /** What the actions did, a short sentence each, in the owner's words. */
-export function describeChanges(actions: Action[], menu: MenuDocument): string[] {
+export function describeChanges(actions: Action[], menu: MenuDocument, after: MenuDocument = menu): string[] {
   const label = (f: string) => formatLabel(menu.kind, f as FormatId);
-  const itemName = (id: string) => menu.items[id]?.name ?? "an item";
-  const sectionName = (id: string) => menu.sections[id]?.name ?? "a section";
+  // Names come from the content before the change, or after it for parts the change added.
+  const itemName = (id: string) => menu.items[id]?.name ?? after.items[id]?.name ?? "an item";
+  const sectionName = (id: string) => menu.sections[id]?.name ?? after.sections[id]?.name ?? "a section";
   return actions.map((a) => {
     switch (a.type) {
       case "set-title":

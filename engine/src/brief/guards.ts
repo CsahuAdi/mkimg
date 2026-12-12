@@ -30,6 +30,17 @@ export function asciiDigits(text: string): string {
   });
 }
 
+/**
+ * Bars are drawn from bare numbers, so every bar must be in one unit: "98.6%" beside "412", or
+ * "₹1.2L" beside "₹80K", would draw a misleading chart. Returns the two that clash, if any.
+ */
+export function mixedUnits(rows: { value: number; shown?: string | null }[]): string | undefined {
+  const unit = (r: { value: number; shown?: string | null }) => (r.shown ?? "").normalize("NFKC").replace(/[\d.,\s]/g, "").toLowerCase();
+  const first = rows[0];
+  const other = rows.find((r) => unit(r) !== unit(first!));
+  return first && other ? `"${first.shown ?? first.value}" and "${other.shown ?? other.value}"` : undefined;
+}
+
 export function numbersIn(text: string): Set<number> {
   const found = new Set<number>();
   for (const m of asciiDigits(text.normalize("NFKC")).matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
@@ -74,6 +85,8 @@ function figureErrors(block: BriefDraft["blocks"][number], src: Source, words: (
         if (!numbersIn(row.shown).has(row.value)) errors.push(`"${row.label}" shows "${row.shown}" but its bar is drawn from ${row.value}; value must be the number in shown`);
       }
     }
+    const mixed = mixedUnits(block.rows);
+    if (mixed) errors.push(`The chart "${block.text}" mixes ${mixed}: its bars must measure one thing in one unit; keep figures that do not compare as separate stats`);
   }
   if (t === "steps") {
     if (block.items.length < 2) errors.push(`Steps need at least two items; "${block.text}" has ${block.items.length}`);

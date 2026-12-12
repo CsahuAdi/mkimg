@@ -116,6 +116,14 @@ export class ProjectEditor {
     return run;
   }
 
+  /** Part of how the design starts (the photo it opens with), so not a step to undo. */
+  async applyAtStart(action: EditorAction): Promise<ActionResult> {
+    const result = await this.apply(action);
+    this.past = [];
+    this.future = [];
+    return result;
+  }
+
   private async run(action: EditorAction | BatchAction): Promise<ActionResult> {
     const started = performance.now();
     const before = this.snapshot();
@@ -528,7 +536,7 @@ function resetOps(scene: Scene, nodeId: string): PatchOp[] {
 }
 
 /** Starts a project from a composed menu: one scene per format, with what the checker found. */
-export function newProject(args: { menu: MenuDocument; style: string; scenes: Record<string, Scene>; issues?: Record<string, ProjectIssue[]>; source?: { text?: string; pages?: SourcePage[]; requests?: string[] }; now?: Date }): Project {
+export function newProject(args: { menu: MenuDocument; style: string; scenes: Record<string, Scene>; issues?: Record<string, ProjectIssue[]>; source?: { text?: string; pages?: SourcePage[]; requests?: string[] }; picture?: string; now?: Date }): Project {
   const now = (args.now ?? new Date()).toISOString();
   return Project.parse({
     version: 1,
@@ -541,6 +549,7 @@ export function newProject(args: { menu: MenuDocument; style: string; scenes: Re
     issues: args.issues ?? {},
     dismissed: [],
     source: { text: args.source?.text ?? "", pages: args.source?.pages ?? [], requests: args.source?.requests ?? [] },
+    ...(args.picture ? { picture: args.picture } : {}),
     createdAt: now,
     updatedAt: now,
   });

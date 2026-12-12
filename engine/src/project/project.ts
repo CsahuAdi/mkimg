@@ -48,6 +48,8 @@ export const Project = z
     /** Issues the owner dismissed, by issueKey. */
     dismissed: z.array(z.string()).default([]),
     source: ProjectSource.default({ text: "", pages: [], requests: [] }),
+    /** What the design's photo shows, as a stock search: where swapping it starts. */
+    picture: z.string().max(100).optional(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
