@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { ICON_NAMES } from "../assets/icon-names";
 import { HistoryEntry, Id } from "./common";
 
 export const Price = z.object({
@@ -29,8 +30,13 @@ export const Item = z.object({
 });
 export type Item = z.infer<typeof Item>;
 
+/** An icon the owner chose for a line, figure or section ("none" turns off the one chosen by rule). */
+export const IconChoice = z.enum([...ICON_NAMES, "none"]);
+
 export const Section = z.object({
   name: z.string().min(1),
+  /** Shown beside the heading; lists carry none unless the owner chooses one. */
+  icon: IconChoice.optional(),
   order: z.array(Id),
   /** The source gave these dishes no heading: the name is for the editor only and is not printed. */
   untitled: z.boolean().optional(),
@@ -52,16 +58,17 @@ export const Block = z.discriminatedUnion("type", [
     /** headline: the main line; kicker: a short line above it; body: supporting lines; fine-print: terms and conditions. */
     role: z.enum(["headline", "kicker", "body", "fine-print"]),
     text: z.string().min(1),
+    icon: IconChoice.optional(),
   }),
   /** The offer as the owner wrote it ("20% off", "Buy 1 get 1"), shown with emphasis. */
   z.object({ type: z.literal("offer"), text: z.string().min(1) }),
   /** A date, time or range as the owner wrote it. `date` is a machine-readable copy for checks; it is never printed. */
-  z.object({ type: z.literal("when"), text: z.string().min(1), date: z.iso.date().optional() }),
-  z.object({ type: z.literal("place"), text: z.string().min(1) }),
+  z.object({ type: z.literal("when"), text: z.string().min(1), date: z.iso.date().optional(), icon: IconChoice.optional() }),
+  z.object({ type: z.literal("place"), text: z.string().min(1), icon: IconChoice.optional() }),
   /** A call to action; its URL, if any, becomes the QR code. */
-  z.object({ type: z.literal("cta"), text: z.string().min(1), url: z.url().optional() }),
+  z.object({ type: z.literal("cta"), text: z.string().min(1), url: z.url().optional(), icon: IconChoice.optional() }),
   /** A key figure: the number as the owner wrote it ("2.4 lakh", "98%"), and what it counts (`text`). */
-  z.object({ type: z.literal("stat"), value: z.string().min(1).max(16), text: z.string().min(1) }),
+  z.object({ type: z.literal("stat"), value: z.string().min(1).max(16), text: z.string().min(1), icon: IconChoice.optional() }),
   /**
    * A bar chart, drawn from the data and never from a picture of one. `text` is its title; each row's
    * `value` sets the bar's length from zero, and `shown`, if the owner wrote the figure another way

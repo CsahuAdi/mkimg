@@ -13,6 +13,7 @@ import { defaultPlan } from "../compose/auto";
 import { formatLabel, kindOf } from "../kinds";
 import { Asset, HexColor, Id, type ContentKind, type MenuDocument, type PatchOp, type Scene } from "../schema";
 import { assetUrls, storeId, type AssetStore } from "../assets/store";
+import { DECOR_IDS, DIVIDER_ORNAMENTS } from "../assets/ornaments";
 import type { RenderInput, RenderOptions } from "../renderer";
 import { getStyle } from "../styles";
 import { ContentAction, contentOps, issueKey, Project, structureKey, type ProjectIssue, type SourcePage } from "./project";
@@ -40,6 +41,8 @@ export const LayoutAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("remove-format"), format: z.string().min(1) }),
   /** The page, text and accent colours of every format, over the style's own; null goes back to the style's. */
   z.object({ type: z.literal("set-colours"), paper: HexColor.nullable().optional(), ink: HexColor.nullable().optional(), accent: HexColor.nullable().optional() }),
+  /** Ornaments in every format: the page decor and the dividers' motif; null lets the rules choose again. */
+  z.object({ type: z.literal("set-decor"), page: z.enum(DECOR_IDS).nullable().optional(), divider: z.enum(DIVIDER_ORNAMENTS).nullable().optional() }),
   /** One format's composition, which later layouts keep; null lets the layout choose again. */
   z.object({ type: z.literal("set-layout"), format: z.string().min(1), composition: z.enum(COMPOSITION_IDS).nullable() }),
   z.object({ type: z.literal("dismiss-issue"), key: z.string().min(1) }),
@@ -114,6 +117,13 @@ export class ProjectEditor {
     const run = this.queue.then(() => this.run(action));
     this.queue = run.catch(() => undefined);
     return run;
+  }
+
+  /** Scenes the design starts with (after the model looked them over): not a step to undo. */
+  async startWith(scenes: Record<string, Scene>, issues: Record<string, ProjectIssue[]>): Promise<void> {
+    await this.commit({ ...this.project, scenes, issues });
+    this.past = [];
+    this.future = [];
   }
 
   /** Part of how the design starts (the photo it opens with), so not a step to undo. */
@@ -281,6 +291,23 @@ export class ProjectEditor {
         const { [action.format]: _scene, ...scenes } = p.scenes;
         const { [action.format]: _issues, ...issues } = p.issues;
         await this.commit({ ...p, formats: p.formats.filter((f) => f !== action.format), scenes, issues }, before);
+        break;
+      }
+      case "set-decor": {
+        // Drawn in the margin and inside the dividers' own slots: nothing moves, so nothing is fitted again.
+        const scenes = Object.fromEntries(
+          Object.entries(p.scenes).map(([format, scene]) => {
+            const decor: Record<string, string> = { ...scene.decor };
+            for (const key of ["page", "divider"] as const) {
+              const value = action[key];
+              if (value === null) delete decor[key];
+              else if (value !== undefined) decor[key] = value;
+            }
+            const op = Object.keys(decor).length ? [{ op: scene.decor ? ("replace" as const) : ("add" as const), path: "/decor", value: decor }] : scene.decor ? [{ op: "remove" as const, path: "/decor" }] : [];
+            return [format, op.length ? editScene(scene, op, "user", this.now()) : scene];
+          }),
+        );
+        await this.commit({ ...p, scenes }, before);
         break;
       }
       case "set-colours": {
@@ -481,7 +508,7 @@ function qrUrlFor(scene: Scene, previous: MenuDocument, menu: MenuDocument): str
  * Lost: hand-placed elements that went back to the layout (their content is still shown).
  */
 export function carryOver(old: Scene, fresh: Scene, chosen?: Scene["chosen"]): { scene: Scene; lost: string[] } {
-  let scene: Scene = { ...fresh, style: old.style, history: old.history, ...(chosen ? { chosen } : {}) };
+  let scene: Scene = { ...fresh, style: old.style, history: old.history, ...(chosen ? { chosen } : {}), ...(old.decor ? { decor: old.decor } : {}) };
   if (!chosen) delete scene.chosen;
   if (old.assets.hero && scene.assets.hero) scene = { ...scene, assets: { ...scene.assets, hero: old.assets.hero } };
   const bg = Object.values(old.nodes).find((n) => n.type === "image" && n.asset === "background");

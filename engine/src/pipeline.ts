@@ -45,6 +45,8 @@ export async function composeFromBrief(args: {
   reviewer?: StructuredModel | null;
   formats?: FormatId[];
   style?: StyleId;
+  /** Lay every format out without a photo slot. */
+  noPhoto?: boolean;
 }): Promise<Omit<ComposeResult, "brief">> {
   const { brief } = args;
   // Nothing to show yet: the brief's questions come first.
@@ -53,7 +55,7 @@ export async function composeFromBrief(args: {
   const reviewer = args.reviewer === null ? undefined : (args.reviewer ?? args.model);
   const scenes: ComposedScene[] = [];
   for (const format of args.formats ?? brief.formats) {
-    const planned: ComposedScene = await planScene({ model: planner, browser: args.browser, brief, format, style: args.style });
+    const planned: ComposedScene = await planScene({ model: planner, browser: args.browser, brief, format, style: args.style, ...(args.noPhoto ? { noPhoto: true } : {}) });
     if (planned.scene && reviewer) {
       const review = await reviewScene({ model: reviewer, browser: args.browser, input: { menu: brief.menu, scene: planned.scene, style: getStyle(planned.style) } });
       planned.review = review;

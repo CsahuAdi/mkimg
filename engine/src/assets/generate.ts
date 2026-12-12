@@ -73,3 +73,79 @@ export async function generateBackground(
   const { data } = await generator.generate(wrapPrompt(prompt, palette), aspect);
   return store.put(data, { source: "generated", licence: "generated", title: prompt.trim().slice(0, 200) });
 }
+
+/**
+ * Cloudflare Workers AI: FLUX.1 schnell, on the account's free daily allowance. It draws a square
+ * 1024 px JPEG; the design crops it to each slot. https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/
+ */
+export class CloudflareImageGenerator implements ImageGenerator {
+  constructor(
+    private readonly accountId: string,
+    private readonly token: string,
+    readonly model = "@cf/black-forest-labs/flux-1-schnell",
+    private readonly get: typeof fetch = fetch,
+  ) {}
+
+  async generate(prompt: string, _aspect?: Parameters<ImageGenerator["generate"]>[1]) {
+    let res: Response;
+    try {
+      res = await this.get(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(this.accountId)}/ai/run/${this.model}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 8, seed: Math.floor(Math.random() * 1_000_000) + 1 }),
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch (err) {
+      throw new AssetError(`Image generation failed: ${(err as Error).message.slice(0, 200)}`, 502);
+    }
+    const body = (await res.json().catch(() => ({}))) as { result?: { image?: string }; errors?: { message?: string }[] };
+    if (res.status === 429 || /neuron|quota|limit/i.test(body.errors?.[0]?.message ?? "")) {
+      throw new AssetError("Today's free Cloudflare image allowance is used up; it resets at midnight UTC", 429);
+    }
+    if (!res.ok || !body.result?.image) throw new AssetError(`Image generation failed (${res.status}): ${(body.errors?.[0]?.message ?? "no image").slice(0, 200)}`, 502);
+    return { data: new Uint8Array(Buffer.from(body.result.image, "base64")), mime: "image/jpeg" };
+  }
+}
+
+/** Generators tried in order: the next one runs when one is out of quota or failing. */
+export class FallbackImageGenerator implements ImageGenerator {
+  constructor(readonly generators: ImageGenerator[]) {}
+  async generate(prompt: string, aspect: Parameters<ImageGenerator["generate"]>[1]) {
+    let last: unknown;
+    for (const g of this.generators) {
+      try {
+        return await g.generate(prompt, aspect);
+      } catch (err) {
+        last = err;
+      }
+    }
+    throw last ?? new AssetError("No image model is set up", 503);
+  }
+}
+
+/**
+ * Principle 1 for pictures: a scene or objects that set the mood are fine; the owner's own dishes and
+ * products, plated food, people and words are not, since they would pass as the owner's or garble.
+ */
+const NEVER_DRAWN =
+  /\b(person|people|man|men|woman|women|girl|boy|child|children|kid|baby|face|faces|portrait|hands?|chef|waiter|customer|model|crowd|text|words?|letters?|numbers?|logo|brand|sign|signage|menu|price|label|plate|plated|platter|served|serving|dish|dishes|meal|thali)\b/i;
+
+export function checkScenePrompt(subject: string, ownItems: string[] = []): string | undefined {
+  const hit = NEVER_DRAWN.exec(subject);
+  if (hit) return `Generated pictures show scenes and objects, never "${hit[0]}": people and words come out wrong, and plated food would pass as yours. Upload a photo or use stock for that.`;
+  const lower = ` ${subject.toLowerCase()} `;
+  const own = ownItems.find((name) => name.trim().length > 2 && lower.includes(` ${name.toLowerCase().trim()} `));
+  if (own) return `A generated "${own}" would pass as yours; generated pictures show the mood (a place, a season, ingredients), not what you sell. Upload a photo of it instead.`;
+  if (subject.trim().length < 3) return "Describe what the picture should show";
+  return undefined;
+}
+
+export function wrapScenePrompt(subject: string, palette: { paper: string; ink: string; accent: string }, avoid: string[] = []): string {
+  return [
+    `A photograph of ${subject.trim()}, for a small business's printed poster.`,
+    "Realistic, natural light, sharp, uncluttered, with calm areas where text could sit beside it.",
+    `Colours that sit well with ${palette.accent} and ${palette.paper}.`,
+    "It must contain no people, faces, hands, text, letters, numbers, signs, logos or watermarks, and no plated food.",
+    ...(avoid.length ? [`Avoid: ${avoid.join("; ")}.`] : []),
+  ].join(" ");
+}

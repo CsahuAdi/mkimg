@@ -10,6 +10,11 @@ import { formatLabel, KINDS } from "../kinds";
 import { isFatalModelError, type StructuredModel, type Usage } from "../llm/model";
 import { editMenu, EditRejected } from "../patch/apply";
 import { blockStrings, CONTENT_KINDS, type Block, type MenuDocument, type Scene } from "../schema";
+import { blockIcon, ICON_NAMES } from "../assets/icon-names";
+import { autoDecor, autoDivider, DECOR_IDS, DIVIDER_ORNAMENTS, type DecorId, type DividerOrnament } from "../assets/ornaments";
+
+const DECOR_PHRASES: Record<DecorId, string> = { none: "nothing", frame: "a frame", corners: "corner pieces", stars: "stars", confetti: "confetti", diyas: "diyas", leaves: "leaves" };
+const DIVIDER_PHRASES: Record<DividerOrnament, string> = { plain: "plain lines", diamond: "a diamond", dots: "three dots", flourish: "a flourish", star: "a star" };
 import { styles } from "../styles";
 import { EditorAction, type BatchAction } from "./editor";
 import { focusLabel, type FocusPart } from "./focus";
@@ -55,12 +60,14 @@ ${KIND_LINES}
 - add-line puts a new line or figure after the line in after ("start" for first; null for last). change-line replaces a line with the whole of line: to change only its words or its type, copy the rest of it as it is. A chart of figures that are compared is better than separate stats, and stats are separate figures.
 - Sections and items: add-item needs the section's id; prices are each a label (null for a single price) and an amount. set-prices replaces all of an item's prices. move-item puts it in the given section, at position (null: last).
 - set-notes replaces the lines for the whole list (taxes, timings) with notes.
+- set-icon puts a small icon before a line (when, place, cta, body and other text lines) or a stat's label, or beside a section's heading: target is its id, icon one of the set. Lines show icon when they have one. "none" hides a line's icon; "automatic" gives it back to the tool. Only when the owner asks about icons or symbols. The icons: ${ICON_NAMES.join(", ")}.
 
 The look
 - Formats: add-format and remove-format take format. Use these ids: ${FORMAT_IDS.join(", ")}.
 - set-style takes style:
 ${STYLE_LINES}
 - set-colours takes paper (the page), ink (the text) and accent, each as #RRGGBB, "style" to go back to the style's own colour, or null to leave it. When the owner names a colour ("dark blue", "our green"), choose the hex for it. Keep text readable: dark ink on a light page, or light ink on a dark one.
+- set-ornaments takes ornament, drawn in the margin of every page in the design's colours: ${DECOR_IDS.join(", ")} (none for a plain page), or "automatic"; and divider, the motif in the middle of the lines between parts: ${DIVIDER_ORNAMENTS.join(", ")}, or "automatic". null leaves either as it is.
 - set-layout takes format and layout: one of that format's layouts that fit, or "automatic". set-pages takes format and pages.
 
 reply
@@ -75,6 +82,7 @@ export const EDIT_TYPES = [
   "set-line-under-name",
   "set-notes",
   "set-kind",
+  "set-icon",
   "add-line",
   "change-line",
   "remove-line",
@@ -95,6 +103,7 @@ export const EDIT_TYPES = [
   "remove-format",
   "set-style",
   "set-colours",
+  "set-ornaments",
   "set-layout",
   "set-pages",
 ] as const;
@@ -123,6 +132,10 @@ export const EditDraft = z.object({
       accent: z.string().nullable(),
       layout: z.enum([...COMPOSITION_IDS, "automatic"]).nullable(),
       pages: z.int().nullable(),
+      // A string, not an enum: a hundred names branch too much for the model's schema.
+      ornament: z.string().nullable().default(null).describe('set-ornaments: the page ornament, or "automatic"; null leaves it'),
+      divider: z.string().nullable().default(null).describe('set-ornaments: the dividers\' motif, or "automatic"; null leaves it'),
+      icon: z.string().nullable().default(null).describe('set-icon: one of the icon names, "none" to hide it, "automatic" to let the tool choose'),
     }),
   ),
   research: z
@@ -183,6 +196,8 @@ const UPDATE_ASK = /\b(latest|up to date|up-to-date|update|current|newest|recent
 /** Words that ask for something to go. Without one, nothing the owner made is removed. */
 const REMOVE_ASK = /\b(remove|delete|drop|take (?:out|off|away)|get rid|without|no more|no longer|replace|instead|only|clear|cut|swap|shorter|shorten|fewer|less)\b/i;
 /** Words that name another kind of design. */
+const ICON_CHOICES = new Set<string>([...ICON_NAMES, "none"]);
+const ICON_ASK = /\b(icons?|symbols?|emojis?|pictograms?|glyphs?)\b/i;
 const KIND_ASK = /\b(menu|price ?list|rate card|(?:offer|event|sale|stats?|chart) poster|announcement|notice|infographic|kind|turn (?:it|this) into|convert|make (?:it|this) (?:an?|into))\b/i;
 /** Words that ask for the whole design to change, so any line may. */
 const WHOLE_ASK = /\b(everything|whole|entire|redo|rewrite|reword|translate|catchier|punchier|snappier|shorter|shorten|tone|formal|casual)\b|\b(?:all|every|each) (?:the |of the )?(?:lines?|text|words?|wording)\b/i;
@@ -373,6 +388,7 @@ function editRequest(ctx: EditContext, request: string, opts: { research?: boole
         id,
         name: s.name,
         ...(s.untitled ? { headingPrinted: false } : {}),
+        ...(s.icon ? { icon: s.icon } : {}),
         items: s.order.map((iid) => {
           const i = menu.items[iid]!;
           return { id: iid, name: i.name, prices: i.prices.map((p) => ({ label: p.label ?? null, amount: p.amount })), ...(i.diet ? { diet: i.diet } : {}), ...(i.available ? {} : { available: false }), ...(i.desc ? { description: i.desc } : {}) };
@@ -396,7 +412,9 @@ function editRequest(ctx: EditContext, request: string, opts: { research?: boole
     };
   });
   const overrides = ctx.formats.map((f) => ctx.scenes?.[f]?.style.overrides).find(Boolean) ?? {};
-  const look = { style, colours: Object.keys(overrides).length ? overrides : "the style's own", formats };
+  const decor = ctx.formats.map((f) => ctx.scenes?.[f]?.decor).find(Boolean);
+  const ornaments = { page: decor?.page ?? `automatic (${autoDecor(menu)})`, dividers: decor?.divider ?? `automatic (${autoDivider(style)})` };
+  const look = { style, colours: Object.keys(overrides).length ? overrides : "the style's own", ornaments, formats };
   const owner = ctx.source.text.trim() ? `\n\n<owner_text>\n${ctx.source.text.slice(0, 12_000)}\n</owner_text>` : "";
   const known = opts.fresh ? ctx.source.pages.filter((p) => !opts.fresh!.some((r) => r.url === p.url)) : ctx.source.pages;
   const pages = known.length ? `\n\n<sources>\n${known.map((p, i) => `[${i + 1}] ${siteName(p.url)}: ${p.title}\n${p.content}`).join("\n\n").slice(0, 12_000)}\n</sources>` : "";
@@ -444,16 +462,24 @@ ${request}
 }
 
 /** A line or figure as the model writes it: the brief's line fields. */
+/** The icon a line prints, so the model can name it. */
+function shownIcon(b: Parameters<typeof blockIcon>[0]): { icon?: string } {
+  const icon = blockIcon(b);
+  return icon ? { icon } : {};
+}
+
 function lineView(b: Block): Record<string, unknown> {
   switch (b.type) {
     case "text":
-      return { type: b.role, text: b.text };
+      return { type: b.role, text: b.text, ...shownIcon(b) };
     case "when":
-      return { type: "when", text: b.text, ...(b.date ? { date: b.date } : {}) };
+      return { type: "when", text: b.text, ...(b.date ? { date: b.date } : {}), ...shownIcon(b) };
+    case "place":
+      return { type: "place", text: b.text, ...shownIcon(b) };
     case "cta":
-      return { type: "cta", text: b.text, ...(b.url ? { url: b.url } : {}) };
+      return { type: "cta", text: b.text, ...(b.url ? { url: b.url } : {}), ...shownIcon(b) };
     case "stat":
-      return { type: "stat", value: b.value, text: b.text };
+      return { type: "stat", value: b.value, text: b.text, ...shownIcon(b) };
     case "chart":
       return { type: "chart", text: b.text ?? "", rows: b.rows.map((r) => ({ label: r.label, value: r.value, shown: r.shown ?? null })) };
     case "steps":
@@ -614,6 +640,21 @@ export function checkEdit(draft: EditDraft, ctx: EditContext, request: string, s
         for (const n of d.notes) words("The note", n, "a note");
         action = { type: "set-notes", notes: d.notes.map((n) => n.trim()).filter(Boolean) };
         break;
+      case "set-icon": {
+        if (!ICON_ASK.test(request) && !ctx.focus?.length) {
+          kept.push("Kept the icons");
+          continue;
+        }
+        const id = need(d, d.target, "target");
+        const icon = need(d, d.icon?.trim().toLowerCase().replace(/\s+/g, "-") ?? null, "icon");
+        if (icon && icon !== "automatic" && !ICON_CHOICES.has(icon)) {
+          errors.push(`There is no icon "${icon}": use one of the icon names, or "none"`);
+          continue;
+        }
+        if (id && menu.sections[id]) action = { type: "set-section-icon", section: id, icon: icon === "automatic" ? null : icon };
+        else action = { type: "set-block-icon", block: id, icon: icon === "automatic" ? null : icon };
+        break;
+      }
       case "set-kind":
         if (d.kind && d.kind !== menu.kind && !KIND_ASK.test(request)) {
           kept.push(`Kept it ${article(KINDS[menu.kind].name.toLowerCase())}`);
@@ -750,6 +791,21 @@ export function checkEdit(draft: EditDraft, ctx: EditContext, request: string, s
         action = { type: "set-colours", ...Object.fromEntries(Object.entries(colours).filter(([, v]) => v !== undefined)) };
         break;
       }
+      case "set-ornaments": {
+        const pick = <T extends string>(value: string | null, ids: readonly T[], what: string): T | null | undefined => {
+          if (value === null) return undefined;
+          const v = value.trim().toLowerCase();
+          if (v === "automatic") return null;
+          if ((ids as readonly string[]).includes(v)) return v as T;
+          errors.push(`There is no ${what} "${value}": use one of ${ids.join(", ")}`);
+          return undefined;
+        };
+        const page = pick(d.ornament, DECOR_IDS, "page ornament");
+        const divider = pick(d.divider, DIVIDER_ORNAMENTS, "divider motif");
+        if (page === undefined && divider === undefined) continue;
+        action = { type: "set-decor", ...(page !== undefined ? { page } : {}), ...(divider !== undefined ? { divider } : {}) };
+        break;
+      }
       case "set-layout": {
         const layout = need(d, d.layout, "layout");
         action = { type: "set-layout", format: need(d, d.format, "format"), composition: layout === "automatic" ? null : layout };
@@ -859,6 +915,10 @@ export function describeChanges(actions: Action[], menu: MenuDocument, after: Me
         return `Changed ${lineRef(menu.blocks[a.block])}`;
       case "set-block-url":
         return a.url ? "Changed the link" : "Removed the link";
+      case "set-block-icon":
+        return a.icon === "none" ? `Hid the icon on ${lineRef(menu.blocks[a.block])}` : a.icon ? `Put a ${a.icon.replace(/-/g, " ")} icon on ${lineRef(menu.blocks[a.block])}` : `Let the icon on ${lineRef(menu.blocks[a.block])} follow the rules`;
+      case "set-section-icon":
+        return a.icon && a.icon !== "none" ? `Put a ${a.icon.replace(/-/g, " ")} icon by ${quote(sectionName(a.section))}` : `Removed the icon by ${quote(sectionName(a.section))}`;
       case "remove-block":
         return `Removed ${lineRef(menu.blocks[a.block])}`;
       case "move-block":
@@ -896,6 +956,14 @@ export function describeChanges(actions: Action[], menu: MenuDocument, after: Me
         return `Switched to the ${styles[a.style]?.name ?? a.style} style`;
       case "set-colours":
         return "Changed the colours";
+      case "set-decor": {
+        const parts = [
+          a.page === null ? "let the design choose the page ornament" : a.page === "none" ? "took the page ornament off" : a.page ? `put ${DECOR_PHRASES[a.page]} around the page` : "",
+          a.divider === null ? "gave the dividers the style's own look" : a.divider ? (a.divider === "plain" ? "made the dividers plain lines" : `gave the dividers ${DIVIDER_PHRASES[a.divider]}`) : "",
+        ].filter(Boolean);
+        const text = parts.join(" and ");
+        return text ? text[0]!.toUpperCase() + text.slice(1) : "Changed the ornaments";
+      }
       case "set-layout":
         return a.composition ? `Laid out the ${label(a.format)} as "${COMPOSITION_NAMES[a.composition as CompositionId]}"` : `Let the ${label(a.format)} choose its own layout`;
       case "set-pages":

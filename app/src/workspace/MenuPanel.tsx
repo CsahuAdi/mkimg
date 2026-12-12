@@ -1,7 +1,8 @@
 import { Fragment, useState, type DragEvent, type ReactNode } from 'react'
 import type { OpenIssue } from '../api'
 import { blockName, rowNote } from '../describe'
-import { KINDS, type Block, type ContentAction, type ContentKind, type Project } from '../engine'
+import { KINDS, blockIcon, sectionIconFor, type Block, type ContentAction, type ContentKind, type IconChoice, type Project } from '../engine'
+import { IconPick } from './IconPick'
 
 /** Lines a poster prints as words, which can turn into one another keeping their text. */
 const LINE_TYPES = ['headline', 'kicker', 'body', 'offer', 'when', 'place', 'cta', 'fine-print'] as const
@@ -24,6 +25,9 @@ type Figure = Extract<Block, { type: FigureType }>
 const lineType = (block: Block): LineType | undefined => (block.type === 'text' ? block.role : (LINE_TYPES as readonly string[]).includes(block.type) ? (block.type as LineType) : undefined)
 
 /** A line of words as another type, keeping its text (and a call to action's link while it stays one). */
+/** The lines and figures that can carry an icon. */
+const ICON_HOLDERS = new Set(['text', 'when', 'place', 'cta', 'stat'])
+
 function asLine(type: LineType, text: string, from?: Block): Block {
   if (type === 'headline' || type === 'kicker' || type === 'body' || type === 'fine-print') return { type: 'text', role: type, text }
   if (type === 'cta') return { type: 'cta', text, ...(from?.type === 'cta' && from.url ? { url: from.url } : {}) }
@@ -166,6 +170,14 @@ export function MenuPanel(props: { project: Project; issues: Record<string, Open
                   ) : (
                     <span className="faint">{blockName(block)}</span>
                   )}
+                  {ICON_HOLDERS.has(block.type) && (
+                    <IconPick
+                      lines
+                      value={(block as { icon?: IconChoice }).icon}
+                      ruled={blockIcon({ ...(block as { type: string; text?: string }), icon: undefined })}
+                      onPick={(icon) => onAction({ type: 'set-block-icon', block: bid, icon })}
+                    />
+                  )}
                   <button className="remove" title={`Remove ${blockName(block).toLowerCase()}`} onClick={() => removeBlock(bid, block)}>
                     ×
                   </button>
@@ -245,6 +257,14 @@ export function MenuPanel(props: { project: Project; issues: Record<string, Open
                   placeholder="No heading"
                   onCommit={(name) => name && name !== section.name && onAction({ type: 'rename-section', section: sid, name })}
                 />
+                {!section.untitled && (
+                  <IconPick
+                    lines={false}
+                    value={section.icon}
+                    ruled={sectionIconFor(section.name)}
+                    onPick={(icon) => onAction({ type: 'set-section-icon', section: sid, icon })}
+                  />
+                )}
                 {(poster || menu.sectionOrder.length > 1) && (
                   <button
                     className="remove"

@@ -19,7 +19,7 @@ import { composeFromBrief } from "../pipeline";
 import { planScene } from "../plan/planner";
 import { CONTENT_KINDS, MenuDocument, type Scene } from "../schema";
 import { getStyle, styles } from "../styles";
-import { EditorAction, exportProject, newProject, openIssues, ProjectEditor, ProjectStore } from "../project/editor";
+import { EditorAction, exportProject, newProject, openIssues, ProjectEditor, ProjectStore, resolverFor } from "../project/editor";
 import { ContentAction, contentOps, SourcePage, type ProjectIssue, type ProjectSource } from "../project/project";
 import { askForChange, type EditResult } from "../project/ask";
 import { focusOf } from "../project/focus";
@@ -28,8 +28,11 @@ import { loadMenu } from "../fixtures/load";
 import { KINDS, kindOf } from "../kinds";
 import { AssetError, AssetStore, MAX_ASSET_BYTES, sceneAsset, sniffImage } from "../assets/store";
 import { openverse, StockLibrary, type StockFetch } from "../assets/stock";
-import { choosePicture, fallbackSubject, namesOwnItem } from "../assets/pictures";
+import { choosePicture, emptySlots, fallbackSubject, generatePicture, namesOwnItem, ownPicture, turnedDown } from "../assets/pictures";
+import type { PictureVerdict } from "../quality/pictures";
 import { generateBackground, type ImageGenerator } from "../assets/generate";
+import type { AssetRecord } from "../assets/store";
+import { reviewScene } from "../quality/review";
 import { PATTERN_IDS, PATTERN_NAMES } from "../assets/patterns";
 
 /** Sample designs the home screen offers, one or more per kind, so the app can be tried with no AI. */
@@ -83,6 +86,16 @@ function asked(result: EditResult<unknown>) {
 /** Words the AI wrote are pointed out, so they are read before anything is published. */
 const writtenNote = (result: EditResult<unknown>) => (result.written.length ? [`Written by AI, not copied from you: ${result.written.join(", ")}. Read it before you publish.`] : []);
 
+/** How a new design gets its photo: the owner's own, stock the AI picks, one the AI draws, or none. */
+const Pictures = z.object({
+  mode: z.enum(["own", "stock", "generate", "none"]),
+  /** Library ids of the owner's own pictures, for "own". */
+  assets: z.array(z.string().regex(/^[a-z0-9-]+$/)).max(20).default([]),
+});
+type Pictures = z.infer<typeof Pictures>;
+
+const toProjectIssue = (i: { kind: string; nodeId?: string; itemId?: string; detail: string }): ProjectIssue => ({ kind: i.kind, ...(i.nodeId ? { nodeId: i.nodeId } : {}), ...(i.itemId ? { itemId: i.itemId } : {}), detail: i.detail });
+
 const CreateProject = z.object({
   menu: MenuDocument,
   formats: z.array(z.enum(FORMAT_IDS)).min(1),
@@ -93,8 +106,11 @@ const CreateProject = z.object({
   picture: z.string().trim().max(100).optional(),
   /** What the content was read from, kept so later changes can be checked against it. */
   source: z.object({ text: z.string().max(20_000).default(""), pages: z.array(SourcePage).max(20).default([]), requests: z.array(z.string().max(2_000)).max(50).default([]) }).optional(),
-  /** Plan and review the layouts with the model (several requests per format) instead of the rules. */
+  /** Plan the layouts with the model (several requests per format) instead of the rules. */
   ai: z.boolean().default(false),
+  pictures: Pictures.optional(),
+  /** Let the model look the finished pages over (on when a model is set up). */
+  review: z.boolean().default(true),
 });
 
 class HttpError extends Error {
@@ -204,7 +220,8 @@ export async function startServer(port: number, options: ServerOptions) {
         const args = CreateProject.parse(await body(req));
         if (args.ai && !options.model) throw new HttpError(503, "No model is set up for AI layouts");
         const brief: Brief = { menu: args.menu, formats: args.formats, style: args.style, styleFromOwner: true, tone: [], questions: [], assumptions: [], ...(args.menuUrl ? { menuUrl: args.menuUrl } : {}), ...(args.accentColor ? { accentColor: args.accentColor } : {}), ...(args.picture ? { picture: args.picture } : {}) };
-        return create(brief, args.ai, args.source);
+        if (args.pictures?.mode === "own" && !args.pictures.assets.length) throw new HttpError(400, "Add at least one picture of your own, or choose another way to get pictures");
+        return create(brief, args.ai, args.source, args.pictures, args.review);
       },
     ],
     [
@@ -394,40 +411,116 @@ export async function startServer(port: number, options: ServerOptions) {
     ],
   ];
 
-  async function create(brief: Brief, ai: boolean, source?: Partial<ProjectSource>) {
-    const composed = await composeFromBrief({ browser, brief, model: options.model, planner: ai ? options.model : null, reviewer: ai ? options.model : null });
-    const scenes: Record<string, Scene> = {};
-    const issues: Record<string, ProjectIssue[]> = {};
-    const failed: string[] = [];
-    for (const s of composed.scenes) {
-      if (!s.scene) {
-        failed.push(s.format);
-        continue;
+  /**
+   * A new design: laid out, given its pictures the way the owner chose, then looked at by the model page
+   * by page before the owner first sees it.
+   */
+  async function create(brief: Brief, ai: boolean, source?: Partial<ProjectSource>, pictures?: Pictures, review = true) {
+    const mode = pictures?.mode ?? (options.stock ? "stock" : "placeholder");
+    const notes: string[] = [];
+    const lay = async (noPhoto: boolean) => {
+      const composed = await composeFromBrief({ browser, brief, model: options.model, planner: ai ? options.model : null, reviewer: null, noPhoto });
+      const scenes: Record<string, Scene> = {};
+      const issues: Record<string, ProjectIssue[]> = {};
+      const failed: string[] = [];
+      for (const s of composed.scenes) {
+        if (!s.scene) {
+          failed.push(s.format);
+          continue;
+        }
+        scenes[s.format] = s.scene;
+        issues[s.format] = s.issues.map(toProjectIssue);
       }
-      scenes[s.format] = s.scene;
-      issues[s.format] = s.issues.map((i) => ({ kind: i.kind, ...(i.nodeId ? { nodeId: i.nodeId } : {}), ...(i.itemId ? { itemId: i.itemId } : {}), detail: i.detail }));
+      if (Object.keys(scenes).length === 0) throw new HttpError(422, "No format could be laid out");
+      return { scenes, issues, failed };
+    };
+    let laid = await lay(mode === "none");
+    const subject = brief.picture && !namesOwnItem(brief.picture, brief.menu) ? brief.picture : fallbackSubject(brief.menu);
+    const picture = mode === "own" || mode === "stock" || mode === "generate" ? await findPicture(mode, brief, laid.scenes, subject, pictures?.assets ?? [], notes) : undefined;
+    if (!picture && mode !== "own" && mode !== "placeholder" && mode !== "none" && emptySlots(laid.scenes).length) {
+      // Better no photo than a placeholder or a bad one: the layouts without a photo slot.
+      laid = await lay(true);
     }
-    if (Object.keys(scenes).length === 0) throw new HttpError(422, "No format could be laid out");
-    const project = newProject({ menu: brief.menu, style: brief.style, scenes, issues, ...(source ? { source } : {}), picture: brief.picture && !namesOwnItem(brief.picture, brief.menu) ? brief.picture : fallbackSubject(brief.menu) });
+    const project = newProject({ menu: brief.menu, style: brief.style, scenes: laid.scenes, issues: laid.issues, ...(source ? { source } : {}), picture: subject });
     await store.save(project);
     const e = new ProjectEditor(browser, project, (p) => store.save(p), assets);
     editors.set(project.id, e);
-    const notes = options.stock ? await startingPicture(e, project.picture) : [];
-    return { ...view(e), failed, notes };
+    if (picture) await e.applyAtStart({ type: "set-photo", asset: sceneAsset(picture) });
+    else if (mode !== "placeholder" && emptySlots(e.project.scenes).length) {
+      // A format with no layout free of a photo slot gets drawn shapes in its colours, not "Your photo here".
+      await e.applyAtStart({ type: "set-photo", asset: { src: "pattern:shapes", licence: "generated", focal: [0.5, 0.5], ops: [] } });
+    }
+    if (review && options.model) notes.push(...(await reviewDesign(e, ai ? 3 : 1)));
+    return { ...view(e), failed: laid.failed, notes };
   }
 
-  /** The photo a new design opens with, from stock, so nothing prints "Your photo here". */
-  async function startingPicture(e: ProjectEditor, subject?: string): Promise<string[]> {
-    const p = e.project;
+  /** The picture for a new design, by the owner's choice: theirs, stock the model passed, or one drawn and passed. */
+  async function findPicture(mode: "own" | "stock" | "generate", brief: Brief, scenes: Record<string, Scene>, subject: string, own: string[], notes: string[]): Promise<AssetRecord | undefined> {
+    if (!emptySlots(scenes).length) return undefined;
     try {
-      const chosen = await choosePicture({ stock: options.stock!, store: assets, menu: p.menu, scenes: p.scenes, ...(subject ? { subject } : {}) });
-      if (!chosen) return [];
-      await e.applyAtStart({ type: "set-photo", asset: sceneAsset(chosen.record) });
-      return [`The photo is a stock picture found for "${chosen.subject}"${chosen.record.credit ? "; its credit goes in credits.txt on export" : ""}. Change it in the photo panel`];
-    } catch {
-      // Stock being down never stops a design: the placeholder stays.
-      return [];
+      if (mode === "own") {
+        const record = await ownPicture(assets, own, scenes);
+        if (record && own.length > 1) notes.push("Your photo that fits the layout best is in; the others are in your images, a click away in the photo panel");
+        return record;
+      }
+      if (mode === "stock") {
+        const seen: PictureVerdict[] = [];
+        const chosen = await choosePicture({ stock, store: assets, menu: brief.menu, scenes, subject, ...(options.model ? { model: options.model, onReview: (_s, v) => seen.push(...v) } : {}) });
+        if (!chosen) {
+          const why = seen.length ? ` (of ${seen.length} it looked at, ${turnedDown(seen)})` : "";
+          notes.push(`No stock photo for "${subject}" ${options.model ? `passed the AI's look${why}` : "fitted"}, so the design has no photo; upload one or try another search in the photo panel`);
+          return undefined;
+        }
+        notes.push(`The photo is a stock picture found for "${chosen.subject}"${chosen.reviewed ? " and checked by the AI" : ""}${chosen.record.credit ? "; its credit goes in credits.txt on export" : ""}. Change it in the photo panel`);
+        return chosen.record;
+      }
+      if (!options.imageGenerator) throw new HttpError(503, "No image model is set up: add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to engine/.env");
+      const style = getStyle(brief.style);
+      const palette = { ...style.palette, ...(brief.accentColor ? { accent: brief.accentColor } : {}) };
+      const made = await generatePicture({ generator: options.imageGenerator, store: assets, menu: brief.menu, scenes, subject, palette: { paper: palette.paper, ink: palette.ink, accent: palette.accent }, ...(options.model ? { model: options.model } : {}) });
+      if (made.refused) notes.push(made.refused);
+      else if (!made.record) notes.push(`The AI drew "${made.subject}" ${made.attempts.length} times and passed none (${[...new Set(made.attempts.flatMap((a) => a.problems))].join(", ") || "no usable picture"}), so the design has no photo; upload one or use stock`);
+      else notes.push(`The photo was generated for "${made.subject}"${options.model ? " and checked by the AI" : ""}; it is marked as generated in credits.txt. Change it in the photo panel`);
+      return made.record;
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      // A library or image model being down never stops a design.
+      notes.push(`No picture could be ${mode === "generate" ? "generated" : "found"} (${(err as Error).message.slice(0, 160)}), so the design has no photo`);
+      return undefined;
     }
+  }
+
+  /**
+   * The model looks at every page as the owner will see it, and fixes what a layout change can. What is
+   * left goes to the owner as issues, never silently.
+   */
+  async function reviewDesign(e: ProjectEditor, rounds: number): Promise<string[]> {
+    const p = e.project;
+    const style = getStyle(p.style);
+    const resolveAsset = await resolverFor(assets, Object.values(p.scenes));
+    const scenes: Record<string, Scene> = {};
+    const issues: Record<string, ProjectIssue[]> = {};
+    let ready = 0;
+    let open = 0;
+    let looked = 0;
+    for (const format of p.formats) {
+      try {
+        const r = await reviewScene({ model: options.model!, browser, input: { menu: p.menu, scene: p.scenes[format]!, style }, maxRounds: rounds, ...(resolveAsset ? { resolveAsset } : {}) });
+        scenes[format] = r.scene;
+        const design = (r.final.critique ?? []).filter((c) => c.severity === "major").map((c) => ({ kind: "design", ...(c.nodeId && r.scene.nodes[c.nodeId] ? { nodeId: c.nodeId } : {}), detail: `${c.problem} ${c.suggestion}`.trim() }));
+        issues[format] = [...r.final.checks.map(toProjectIssue), ...design];
+        if (r.final.critique) looked++;
+        if (r.clean) ready++;
+        open += design.length;
+      } catch (err) {
+        if (isQuotaExhausted(err)) return ["The AI could not look the design over: today's model quota is used up"];
+        scenes[format] = p.scenes[format]!;
+        issues[format] = p.issues[format] ?? [];
+      }
+    }
+    await e.startWith(scenes, issues);
+    if (!looked) return [];
+    return [open ? `The AI looked at every page: ${open} thing${open === 1 ? "" : "s"} to look at ${open === 1 ? "is" : "are"} listed under issues` : `The AI looked at every page and found nothing to change${ready < p.formats.length ? " it could fix" : ""}`];
   }
 
   const server = createServer(async (req, res) => {

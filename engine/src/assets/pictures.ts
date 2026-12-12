@@ -1,7 +1,21 @@
 import { kindOf } from "../kinds";
 import type { MenuDocument, Scene } from "../schema";
 import type { StockLibrary, StockResult, StockSource } from "./stock";
-import type { AssetRecord, AssetStore } from "./store";
+import { sniffImage, type AssetRecord, type AssetStore } from "./store";
+import { checkScenePrompt, wrapScenePrompt, type ImageGenerator } from "./generate";
+import type { RequestImage, StructuredModel } from "../llm/model";
+import { reviewPictures, type PictureContext, type PictureVerdict } from "../quality/pictures";
+
+/** Why the model turned pictures down, in the owner's words: "5 showed people, 1 was too dark". */
+export function turnedDown(verdicts: PictureVerdict[]): string {
+  const WORDS: Record<string, string> = { people: "showed people", "text-or-logo": "had words or a logo", watermark: "had a watermark", "owner-product": "looked like your own product", "off-topic": "did not fit", "poor-quality": "were poor quality", "dark-or-dull": "were too dark", unsettling: "were unsuitable", distorted: "were distorted" };
+  const counts = new Map<string, number>();
+  for (const v of verdicts.filter((x) => !x.usable)) {
+    const why = v.problems[0] ?? "off-topic";
+    counts.set(why, (counts.get(why) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${(WORDS[k] ?? k).replace(/^were /, n === 1 ? "was " : "were ")}`).join(", ");
+}
 
 /**
  * A picture in every design. The brief says what the photo should show (a scene, place, season or
@@ -108,7 +122,8 @@ export function rankPictures(results: StockResult[], subject: string, slots: Pic
   return results
     .filter((r) => !unfitPicture(r))
     .map((r) => ({ r, ...scorePicture(r, subject, slots) }))
-    .filter((x) => x.relevance > 0 && x.sharp >= 0.5)
+    // Sharp enough for the checker's 150 dpi floor in print (this scores against 200).
+    .filter((x) => x.relevance > 0 && x.sharp >= 0.75)
     .sort((a, b) => b.score - a.score)
     .map((x) => x.r);
 }
@@ -128,7 +143,7 @@ const THEMES: [RegExp, string][] = [
   [/\b(holi)\b/i, "holi colours powder"],
   [/\b(christmas|xmas)\b/i, "christmas lights"],
   [/\b(eid|ramadan|iftar)\b/i, "eid lanterns"],
-  [/\b(jazz|concert|band|gig|music|live)\b/i, "live music stage lights"],
+  [/\b(jazz|concert|band|gig|music|live)\b/i, "microphone stage spotlight"],
   [/\b(solar|renewable|wind energy)\b/i, "solar panels"],
   [/\b(exam|results?|students?|school|class|tuition)\b/i, "school books classroom"],
   [/\b(vaccin\w*|clinic|health|doctor|pharmacy|medical)\b/i, "pharmacy clinic shelves"],
@@ -144,7 +159,7 @@ const BY_KIND: Record<string, string> = {
   menu: "spices wooden table",
   "price-list": "shop counter",
   offer: "shopping bags",
-  event: "event lights crowd",
+  event: "event string lights",
   announcement: "shop front street",
 };
 
@@ -166,13 +181,50 @@ export interface PictureChoice {
   subject: string;
   /** The other results worth offering, for the owner to swap to. */
   others: StockResult[];
+  /** True when the model looked at it before it went in. */
+  reviewed: boolean;
 }
 
+/** What the model is told about the design when it judges pictures for it. */
+export function pictureContext(menu: MenuDocument, subject: string): PictureContext {
+  const headline = Object.values(menu.blocks).find((b) => b.type === "text" && b.role === "headline");
+  return {
+    kind: `${/^[aeiou]/i.test(kindOf(menu).name) ? "an" : "a"} ${kindOf(menu).name.toLowerCase()}`,
+    name: menu.title,
+    ...(headline && "text" in headline ? { headline: headline.text } : {}),
+    subject,
+    products: Object.values(menu.items).slice(0, 12).map((i) => i.name),
+  };
+}
+
+/** Thumbnails to show the model; a picture whose thumbnail will not load is left out. */
+async function thumbnails(results: StockResult[], get: typeof fetch): Promise<{ r: StockResult; image: RequestImage }[]> {
+  const loaded = await Promise.all(
+    results.map(async (r) => {
+      try {
+        const res = await get(r.thumbnail, { signal: AbortSignal.timeout(15_000) });
+        if (!res.ok) return undefined;
+        const data = new Uint8Array(await res.arrayBuffer());
+        const mime = sniffImage(data);
+        if (!mime || mime === "image/gif") return undefined;
+        return { r, image: { mediaType: mime, data: Buffer.from(data).toString("base64") } as RequestImage };
+      } catch {
+        return undefined;
+      }
+    }),
+  );
+  return loaded.filter((x): x is { r: StockResult; image: RequestImage } => Boolean(x));
+}
+
+/** How many ranked results the model looks at for each subject. */
+const REVIEWED = 6;
+
 /**
- * Finds and copies in the best stock photo for a design's empty photo slots. Undefined when there are
- * no empty slots or nothing found fits; a failing library is not an error here, the slot stays as it was.
+ * Finds and copies in the best stock photo for a design's empty photo slots. With a model, it looks at
+ * the best-ranked results first and only one it passes goes in. Undefined when there are no empty slots
+ * or nothing fits; a failing library is not an error here, the slot stays as it was.
  */
-export async function choosePicture(args: { stock: StockLibrary; store: AssetStore; menu: MenuDocument; scenes: Record<string, Scene>; subject?: string }): Promise<PictureChoice | undefined> {
+export async function choosePicture(args: { stock: StockLibrary; store: AssetStore; menu: MenuDocument; scenes: Record<string, Scene>; subject?: string; model?: StructuredModel; fetch?: typeof fetch; onReview?: (subject: string, verdicts: PictureVerdict[]) => void }): Promise<PictureChoice | undefined> {
   const slots = emptySlots(args.scenes);
   if (!slots.length) return undefined;
   const asked = args.subject?.trim();
@@ -185,14 +237,83 @@ export async function choosePicture(args: { stock: StockLibrary; store: AssetSto
       ranked = rankPictures(await args.stock.search(query, shape ? { aspect: shape } : {}), subject, slots);
       if (ranked.length) break;
     }
-    for (const best of ranked.slice(0, 3)) {
+    let order = ranked.slice(0, 3);
+    if (args.model && ranked.length) {
+      const shown = await thumbnails(ranked.slice(0, REVIEWED), args.fetch ?? fetch);
+      const verdicts = await reviewPictures(args.model, shown.map((x) => x.image), pictureContext(args.menu, subject));
+      args.onReview?.(subject, verdicts);
+      order = verdicts.filter((v) => v.usable).sort((a, b) => b.fit - a.fit || a.n - b.n).map((v) => shown[v.n - 1]!.r);
+    }
+    for (const best of order) {
       try {
         const record = await args.stock.import(args.store, best.id);
-        return { record, subject, others: ranked.filter((r) => r !== best).slice(0, 11) };
+        return { record, subject, others: ranked.filter((r) => r !== best).slice(0, 11), reviewed: Boolean(args.model) };
       } catch {
         // A file that will not download: the next best.
       }
     }
   }
   return undefined;
+}
+
+export interface GeneratedPicture {
+  record?: AssetRecord;
+  subject: string;
+  /** Why nothing was used: the subject was refused, or every attempt failed the model's look. */
+  refused?: string;
+  attempts: { shows: string; problems: string[] }[];
+}
+
+const AVOID: Record<string, string> = {
+  people: "any person, face or hand",
+  "text-or-logo": "any writing, sign or logo",
+  watermark: "any watermark",
+  "owner-product": "plated food or finished products",
+  "off-topic": "anything other than the subject",
+  "poor-quality": "blur and clutter",
+  "dark-or-dull": "dark, muddy light",
+  unsettling: "anything unpleasant",
+  distorted: "warped or melted shapes",
+};
+
+/**
+ * Draws a picture for the design's photo under principle 1: a scene or objects that set the mood, never
+ * the owner's products, people or words. With a model, it looks at the result, and a failed picture is
+ * drawn once more with its problems named; nothing it did not pass is stored.
+ */
+export async function generatePicture(args: { generator: ImageGenerator; store: AssetStore; menu: MenuDocument; scenes: Record<string, Scene>; subject?: string; palette: { paper: string; ink: string; accent: string }; model?: StructuredModel; tries?: number }): Promise<GeneratedPicture> {
+  const slots = emptySlots(args.scenes);
+  const products = Object.values(args.menu.items).map((i) => i.name);
+  const asked = args.subject?.trim();
+  const subject = asked && !checkScenePrompt(asked, products) ? asked : fallbackSubject(args.menu);
+  const refused = checkScenePrompt(subject, products);
+  if (refused) return { subject, refused, attempts: [] };
+  const shape = slotAspect(slots.length ? slots : [{ format: "", aspect: 1, widthPx: 1080 }]);
+  const aspect = shape === "wide" ? "16:9" : shape === "tall" ? "3:4" : "1:1";
+  const attempts: GeneratedPicture["attempts"] = [];
+  const avoid: string[] = [];
+  for (let i = 0; i < (args.tries ?? 2); i++) {
+    const { data, mime } = await args.generator.generate(wrapScenePrompt(subject, args.palette, avoid), aspect);
+    if (args.model) {
+      const media = (sniffImage(data) ?? mime) as RequestImage["mediaType"];
+      const [v] = await reviewPictures(args.model, [{ mediaType: media, data: Buffer.from(data).toString("base64") }], pictureContext(args.menu, subject));
+      if (!v?.usable) {
+        attempts.push({ shows: v?.shows ?? "", problems: v?.problems ?? [] });
+        for (const p of v?.problems ?? []) if (AVOID[p] && !avoid.includes(AVOID[p]!)) avoid.push(AVOID[p]!);
+        continue;
+      }
+      attempts.push({ shows: v.shows, problems: [] });
+    }
+    const record = await args.store.put(data, { source: "generated", licence: "generated", title: subject.slice(0, 200) });
+    return { record, subject, attempts };
+  }
+  return { subject, attempts };
+}
+
+/** Of the owner's own pictures, the one that fills the photo slots with the least cropping. */
+export async function ownPicture(store: AssetStore, ids: string[], scenes: Record<string, Scene>): Promise<AssetRecord | undefined> {
+  const records = (await Promise.all(ids.map((id) => store.get(id).catch(() => undefined)))).filter((r): r is AssetRecord => Boolean(r));
+  const slots = emptySlots(scenes);
+  const crop = (r: AssetRecord) => slots.reduce((n, s) => n + Math.min(r.width / r.height / s.aspect, s.aspect / (r.width / r.height)), 0);
+  return records.sort((a, b) => crop(b) - crop(a))[0];
 }

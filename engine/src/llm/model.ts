@@ -71,6 +71,11 @@ export class ScriptedModel implements StructuredModel {
     this.queues = new Map(Object.entries(script).map(([k, v]) => [k, [...(v ?? [])]]));
   }
 
+  /** Adds outputs for a task, for a test that scripts as it goes. */
+  queue(task: Task, ...outputs: unknown[]): void {
+    this.queues.set(task, [...(this.queues.get(task) ?? []), ...outputs]);
+  }
+
   async generate<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>> {
     this.requests.push(req as GenerateRequest<unknown>);
     const next = this.queues.get(req.task)?.shift();

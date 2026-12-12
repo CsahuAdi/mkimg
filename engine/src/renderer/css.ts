@@ -79,6 +79,8 @@ export function sceneCss(scene: Scene, style: StyleDefinition): string {
     // Display type shrinks to fit a long word (the fitter sees the overflow); it never breaks one.
     `.ms-role-display{overflow-wrap:normal}`,
     `.ms-tone-accent{color:var(--ms-accent)}.ms-tone-paper{color:var(--ms-paper)}`,
+    // Icons sit in the line like a letter: an em square in the accent, inheriting on accent bands.
+    `.ms-icon{display:inline-block;width:1em;height:1em;vertical-align:-0.14em;margin-inline-end:.4em;color:var(--ms-accent);flex:none}.ms-icon svg{display:block;width:100%;height:100%}.ms-tone-paper .ms-icon,.ms-tone-accent .ms-icon{color:inherit}`,
     `.ms-url{white-space:nowrap}`,
     // Indic and Arabic letters join into clusters; tracking pulls the clusters apart.
     `.ms-script{letter-spacing:0}`,
@@ -125,6 +127,12 @@ export function sceneCss(scene: Scene, style: StyleDefinition): string {
     `.ms-fill-paper{background:var(--ms-paper)}.ms-fill-ink{background:var(--ms-ink)}.ms-fill-accent{background:var(--ms-accent)}.ms-fill-muted{background:var(--ms-muted)}`,
     `.ms-ellipse{border-radius:50%}`,
     `.ms-divider{display:flex;align-items:center}.ms-divider::before{content:"";flex:1;border-top:${pt(style.divider.weightPt)} solid var(--ms-${style.divider.color})}`,
+    `.ms-divider--orn::after{content:"";flex:1;border-top:${pt(style.divider.weightPt)} solid var(--ms-${style.divider.color})}`,
+    `.ms-orn{flex:none;display:block;height:min(100%, calc(10pt * var(--ms-t)));aspect-ratio:2;margin:0 calc(3pt * var(--ms-t))}.ms-orn svg{display:block;width:100%;height:100%}`,
+    // Page decor: in the margin, above a background, under every element.
+    `.ms-decor{position:absolute;inset:0;width:100%;height:100%;z-index:-5;pointer-events:none}`,
+    `:is(.ms-decor,.ms-orn) .a{fill:var(--ms-accent)}:is(.ms-decor,.ms-orn) .m{fill:color-mix(in srgb,var(--ms-accent) 45%,var(--ms-paper))}:is(.ms-decor,.ms-orn) .r{fill:var(--ms-rule)}`,
+    `:is(.ms-decor,.ms-orn) .s{fill:none;stroke:var(--ms-accent)}:is(.ms-decor,.ms-orn) .sm{fill:none;stroke:color-mix(in srgb,var(--ms-accent) 50%,var(--ms-paper))}`,
     `.ms-divider--vertical{justify-content:center}.ms-divider--vertical::before{flex:none;height:100%;border-top:0;border-left:${pt(style.divider.weightPt)} solid var(--ms-${style.divider.color})}`,
     `.ms-inner{display:block;flex:none}`,
     `.ms-group-flow{display:flex}.ms-group-flow>.ms-node{flex:none}`,

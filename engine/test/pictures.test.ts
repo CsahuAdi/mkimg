@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { choosePicture, emptySlots, fallbackSubject, namesOwnItem, rankPictures, type PictureSlot } from "../src/assets/pictures";
+import { choosePicture, emptySlots, fallbackSubject, generatePicture, namesOwnItem, rankPictures, type PictureSlot } from "../src/assets/pictures";
+import { checkScenePrompt, CloudflareImageGenerator, FallbackImageGenerator, type ImageGenerator } from "../src/assets/generate";
+import { ScriptedModel } from "../src/llm/model";
 import { openverse, pexels, pixabay, StockLibrary, type StockFetch, type StockProvider, type StockResult } from "../src/assets/stock";
 import { AssetStore } from "../src/assets/store";
 import type { Brief } from "../src/brief/schema";
@@ -106,7 +108,7 @@ describe("a picture in every design", () => {
   it("ranks by what a photo shows, how little it is cropped and whether it is sharp enough, and drops the rest and any with people", () => {
     const ranked = rankPictures(
       [
-        r("tall", { title: "oil lamps", tags: ["diwali"], width: 2000, height: 3000 }),
+        r("tall", { title: "oil lamps", tags: ["diwali"], width: 2000, height: 3000, source: "pexels" }),
         r("blurry", { title: "diwali oil lamps", width: 400, height: 200 }),
         r("off-topic", { title: "a cat", width: 4000, height: 2000 }),
         r("best", { title: "Diwali oil lamps on a step", width: 4000, height: 2000, source: "pexels" }),
@@ -125,7 +127,7 @@ describe("a picture in every design", () => {
     expect(namesOwnItem("spices wooden table", spice)).toBe(false);
     expect(fallbackSubject(spice)).toBe("spices wooden table");
     expect(fallbackSubject(await loadMenu(join(FIXTURES, "diwali-sale", "menu.json")))).toBe("diwali oil lamps");
-    expect(fallbackSubject(await loadMenu(join(FIXTURES, "jazz-night", "menu.json")))).toBe("live music stage lights");
+    expect(fallbackSubject(await loadMenu(join(FIXTURES, "jazz-night", "menu.json")))).toBe("microphone stage spotlight");
   });
 
   it("fills every format's empty photo slot with one picture, sized for the slot", async () => {
@@ -151,7 +153,7 @@ describe("a picture in every design", () => {
     const none = new StockLibrary([{ source: "openverse", search: async (q) => (searched.push(q), []), import: async () => { throw new Error("no"); } }]);
     expect(await choosePicture({ stock: none, store, menu, scenes, subject: "saxophone neon" })).toBeUndefined();
     // Each subject is tried with fewer words, then in any shape.
-    expect(searched).toEqual(["saxophone neon", "saxophone neon", "live music stage lights", "live music", "stage lights", "live music"]);
+    expect(searched).toEqual(["saxophone neon", "saxophone neon", "microphone stage spotlight", "microphone stage", "stage spotlight", "microphone stage"]);
   }, 120_000);
 
   it("opens a new design with a stock photo, not a placeholder, and says where it came from", async () => {
@@ -184,4 +186,164 @@ describe("a picture in every design", () => {
   it("keeps Openverse as the library that needs no key", () => {
     expect(openverse().source).toBe("openverse");
   });
+});
+
+describe("the AI looks before a picture goes in", () => {
+  const result = (id: string, title: string): StockResult => ({ id, title, thumbnail: `https://thumbs.example/${id}.png`, licence: "x", attribution: "a", source: "pixabay", width: 5000, height: 3000 });
+  const thumbs = (async () => file()) as unknown as typeof fetch;
+
+  it("shows the model the best-ranked results and uses the one it passes, not the top-ranked one", async () => {
+    const { menu, scenes } = await scenesFor("jazz-night", ["a4"]);
+    const imported: string[] = [];
+    const lib = new StockLibrary([
+      {
+        source: "pixabay",
+        search: async () => [result("pixabay-1", "jazz stage lights festival"), result("pixabay-2", "jazz stage lights")],
+        import: async (s, id) => (imported.push(id), s.put(png, { source: "stock", licence: "stock", title: id })),
+      },
+    ]);
+    const model = new ScriptedModel({
+      critique: [{ pictures: [{ n: 1, shows: "a crowd at a concert", problems: ["people"], fit: 4 }, { n: 2, shows: "stage lights over an empty stage", problems: [], fit: 4 }] }],
+    });
+    const chosen = await choosePicture({ stock: lib, store, menu, scenes, subject: "jazz stage lights", model, fetch: thumbs });
+    expect(imported).toEqual(["pixabay-2"]);
+    expect(chosen?.reviewed).toBe(true);
+    const asked = model.requests[0]!;
+    expect(asked.images).toHaveLength(2);
+    expect(asked.user).toContain("The photo should show: jazz stage lights.");
+    // Nothing passes: nothing goes in.
+    const strict = new ScriptedModel({ critique: [{ pictures: [{ n: 1, shows: "people", problems: ["people"], fit: 2 }, { n: 2, shows: "a blur", problems: ["poor-quality"], fit: 1 }] }, { pictures: [] }] });
+    imported.length = 0;
+    expect(await choosePicture({ stock: lib, store, menu, scenes, subject: "jazz stage lights", model: strict, fetch: thumbs })).toBeUndefined();
+    expect(imported).toEqual([]);
+  }, 120_000);
+
+  it("draws a scene, has the model look at it, draws it again without what was wrong, and stores only what passed", async () => {
+    const { menu, scenes } = await scenesFor("diwali-sale", ["instagram-post"]);
+    const prompts: string[] = [];
+    const generator: ImageGenerator = { generate: async (prompt) => (prompts.push(prompt), { data: new Uint8Array(png), mime: "image/png" }) };
+    const model = new ScriptedModel({
+      critique: [{ pictures: [{ n: 1, shows: "a woman lighting lamps", problems: ["people"], fit: 4 }] }, { pictures: [{ n: 1, shows: "oil lamps on steps", problems: [], fit: 5 }] }],
+    });
+    const before = (await store.list()).length;
+    const made = await generatePicture({ generator, store, menu, scenes, subject: "diwali oil lamps on steps", palette: { paper: "#fff", ink: "#000", accent: "#c00" }, model });
+    expect(made.record).toMatchObject({ source: "generated", licence: "generated", title: "diwali oil lamps on steps" });
+    expect(made.attempts.map((a) => a.problems)).toEqual([["people"], []]);
+    expect(prompts[0]).toContain("A photograph of diwali oil lamps on steps");
+    expect(prompts[0]).toContain("no people, faces, hands, text");
+    expect(prompts[1]).toContain("Avoid: any person, face or hand.");
+    // The failed picture was never stored.
+    expect((await store.list()).length).toBe(before + 1);
+  }, 120_000);
+
+  it("never draws people, words, plated food or the owner's own products", async () => {
+    expect(checkScenePrompt("diwali oil lamps")).toBeUndefined();
+    expect(checkScenePrompt("spices on a wooden table")).toBeUndefined();
+    expect(checkScenePrompt("a smiling chef")).toMatch(/never "chef"/);
+    expect(checkScenePrompt("a sign saying sale")).toMatch(/never "sign"/);
+    expect(checkScenePrompt("a plated biryani")).toMatch(/never "plated"/);
+    expect(checkScenePrompt("butter chicken in a bowl", ["Butter chicken"])).toMatch(/would pass as yours/);
+  });
+
+  it("asks Cloudflare's FLUX for a picture with the token, and says when the day's allowance is used", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const ok = (async (url: string, init?: RequestInit) => (calls.push({ url, ...(init ? { init } : {}) }), Response.json({ success: true, result: { image: Buffer.from(png).toString("base64") } }))) as unknown as typeof fetch;
+    const g = new CloudflareImageGenerator("acct", "tok", undefined, ok);
+    const out = await g.generate("oil lamps", "1:1");
+    expect(calls[0]!.url).toBe("https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/black-forest-labs/flux-1-schnell");
+    expect((calls[0]!.init!.headers as Record<string, string>).authorization).toBe("Bearer tok");
+    expect(JSON.parse(String(calls[0]!.init!.body))).toMatchObject({ prompt: "oil lamps", steps: 8 });
+    expect(out.data.byteLength).toBe(png.byteLength);
+    const spent = (async () => Response.json({ success: false, errors: [{ message: "you have used up your daily free allocation of 10,000 neurons" }] }, { status: 429 })) as unknown as typeof fetch;
+    await expect(new CloudflareImageGenerator("acct", "tok", undefined, spent).generate("x", "1:1")).rejects.toMatchObject({ status: 429 });
+    // The next generator takes over when one is out.
+    const fallback = new FallbackImageGenerator([new CloudflareImageGenerator("acct", "tok", undefined, spent), g]);
+    expect((await fallback.generate("oil lamps", "1:1")).mime).toBe("image/jpeg");
+  });
+
+  it("lays every format out without a photo slot when the owner wants no pictures", async () => {
+    const menu = await loadMenu(join(FIXTURES, "spice-route", "menu.json"));
+    const brief: Brief = { menu, formats: ["a4", "instagram-post"], style: "editorial-warm", styleFromOwner: true, tone: [], questions: [], assumptions: [] };
+    const a4 = (await planScene({ browser, brief, format: "a4", noPhoto: true })).scene!;
+    expect(a4.assets.hero).toBeUndefined();
+    expect(Object.values(a4.nodes).some((n) => n.type === "image" && n.asset === "hero")).toBe(false);
+    // A square menu post has no layout without a photo slot: it keeps the smallest one.
+    const post = (await planScene({ browser, brief, format: "instagram-post", noPhoto: true })).scene!;
+    const slot = Object.values(post.nodes).find((n) => n.type === "image" && n.asset === "hero");
+    expect(slot).toBeDefined();
+    const full = (await planScene({ browser, brief, format: "instagram-post" })).scene!;
+    const fullSlot = Object.values(full.nodes).find((n) => n.type === "image" && n.asset === "hero");
+    if (slot && "slot" in slot && slot.slot && fullSlot && "slot" in fullSlot && fullSlot.slot) expect(slot.slot.row[1] - slot.slot.row[0]).toBeLessThanOrEqual(fullSlot.slot.row[1] - fullSlot.slot.row[0]);
+  }, 120_000);
+});
+
+describe("choosing pictures for a new design", () => {
+  let base: string;
+  let close: () => Promise<void>;
+  let dataDir: string;
+  const model = new ScriptedModel({ critique: [], fix: [] });
+  const searched: string[] = [];
+  /** A thumbnail the server itself serves, so the AI has something to look at. */
+  let thumb = "";
+
+  beforeAll(async () => {
+    dataDir = await mkdtemp(join(tmpdir(), "mkimg-pic-choice-"));
+    const lib = new StockLibrary([
+      {
+        source: "pixabay",
+        search: async (q) => (searched.push(q), [{ id: "pixabay-3", title: "jazz stage lights", thumbnail: thumb, licence: "x", attribution: "a", source: "pixabay" as const, width: 5000, height: 3000 }]),
+        import: async (s) => s.put(png, { source: "stock", licence: "stock", title: "Stage" }),
+      },
+    ]);
+    const s = await startServer(0, { dataDir, fixturesDir: FIXTURES, stock: lib, model });
+    const address = s.server.address();
+    base = `http://localhost:${typeof address === "object" && address ? address.port : 0}`;
+    close = s.close;
+    const up = await fetch(`${base}/api/assets?name=thumb.png`, { method: "POST", headers: { "content-type": "image/png" }, body: new Uint8Array(png) });
+    thumb = `${base}/api/assets/${((await up.json()) as { id: string }).id}`;
+  }, 60_000);
+  afterAll(async () => {
+    await close?.();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+
+  const post = async (path: string, body: unknown) => {
+    const res = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: res.status, data: (await res.json()) as any };
+  };
+  const jazz = async () => loadMenu(join(FIXTURES, "jazz-night", "menu.json"));
+
+  it("uses the owner's own photo, finds no stock, and has the AI look at every page", async () => {
+    const up = await fetch(`${base}/api/assets?name=stage.png`, { method: "POST", headers: { "content-type": "image/png" }, body: new Uint8Array(png) });
+    const mine = (await up.json()) as { id: string };
+    model.queue("critique", { issues: [{ nodeId: null, category: "photo", severity: "major", problem: "The photo is cropped to a thin strip.", suggestion: "Give it more height." }] });
+    model.queue("fix", { actions: [], unresolved: [] });
+    searched.length = 0;
+    const made = await post("/api/projects", { menu: await jazz(), formats: ["a4"], style: "editorial-warm", pictures: { mode: "own", assets: [mine.id] } });
+    expect(made.status).toBe(200);
+    expect(made.data.project.scenes.a4.assets.hero.src).toBe(`upload:${mine.id}`);
+    expect(searched).toEqual([]);
+    // The page review ran on the real photo, and what it could not fix is an issue for the owner.
+    expect(made.data.issues.a4).toContainEqual(expect.objectContaining({ kind: "design", detail: "The photo is cropped to a thin strip. Give it more height." }));
+    expect(made.data.notes).toContain("The AI looked at every page: 1 thing to look at is listed under issues");
+    expect(made.data.canUndo).toBe(false);
+  }, 120_000);
+
+  it("lays out without a photo when asked, refuses own pictures with none given, and needs an image model to generate", async () => {
+    const none = await post("/api/projects", { menu: await jazz(), formats: ["a4"], style: "editorial-warm", pictures: { mode: "none" }, review: false });
+    expect(none.status).toBe(200);
+    expect(none.data.project.scenes.a4.assets.hero).toBeUndefined();
+    expect((await post("/api/projects", { menu: await jazz(), formats: ["a4"], style: "editorial-warm", pictures: { mode: "own", assets: [] } })).status).toBe(400);
+    const drawn = await post("/api/projects", { menu: await jazz(), formats: ["a4"], style: "editorial-warm", pictures: { mode: "generate" }, review: false });
+    expect(drawn.status).toBe(503);
+    expect(drawn.data.error).toMatch(/CLOUDFLARE_ACCOUNT_ID/);
+  }, 120_000);
+
+  it("lays out without a photo when no stock picture passes the AI's look, instead of printing a placeholder", async () => {
+    model.queue("critique", { pictures: [{ n: 1, shows: "a crowd", problems: ["people"], fit: 3 }] }, { pictures: [{ n: 1, shows: "a crowd", problems: ["people"], fit: 3 }] });
+    const made = await post("/api/projects", { menu: await jazz(), formats: ["a4"], style: "editorial-warm", pictures: { mode: "stock" }, review: false, picture: "jazz stage lights" });
+    expect(made.status).toBe(200);
+    expect(made.data.project.scenes.a4.assets.hero).toBeUndefined();
+    expect(made.data.notes[0]).toMatch(/No stock photo for "jazz stage lights" passed the AI's look \(of 2 it looked at, 2 showed people\), so the design has no photo/);
+  }, 120_000);
 });

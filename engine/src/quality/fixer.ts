@@ -42,7 +42,7 @@ export interface ReviewIssue {
   suggestion?: string;
 }
 
-export const FIX_SYSTEM = `You fix layout problems in a restaurant menu design. You get the problems, the page's elements on its grid, and a fixed set of actions. Code applies your actions, refits the text with the real fonts, and checks the page again.
+export const FIX_SYSTEM = `You fix layout problems in a small business's design (a menu, poster or social post). You get the problems, the page's elements on its grid, and a fixed set of actions. Code applies your actions, refits the text with the real fonts, and checks the page again.
 
 Actions
 ${FixAction.options.map((o) => `- ${o.shape.action.value}: ${o.description ?? ""}`.trim()).join("\n")}

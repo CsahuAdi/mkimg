@@ -4,6 +4,9 @@ import { pt, sceneCss } from "./css";
 import { qrSvg } from "./qr";
 import { isPatternId, patternSvg, svgDataUrl } from "../assets/patterns";
 import { escapeHtml, formatAmount, num, resolveBinding } from "./util";
+import { blockIcon, type IconChoice } from "../assets/icon-names";
+import { iconSvg } from "../assets/icons";
+import { autoDecor, autoDivider, decorSvg, dividerMotif } from "../assets/ornaments";
 
 export interface RenderOptions {
   /** @font-face rules to embed. The exporter passes embedded fonts; tests can leave it out. */
@@ -32,6 +35,7 @@ export function renderScene({ menu, scene, style }: RenderInput, options: Render
     throw new Error(`Scene "${scene.id}" uses style "${scene.style.id}", but style "${style.id}" was given`);
   }
   const ctx: Ctx = { menu, scene, style, options };
+  const decor = decorSvg(scene.decor?.page ?? autoDecor(menu), scene.canvas.w, scene.canvas.h, scene.canvas.grid.margin);
 
   const inGroup = new Set<string>();
   for (const node of Object.values(scene.nodes)) {
@@ -46,7 +50,7 @@ export function renderScene({ menu, scene, style }: RenderInput, options: Render
     const here = topLevel.filter(([, n]) => n.page === p);
     const auto = here.filter(([, n]) => n.placement === "auto").map(([id, n]) => renderNode(ctx, id, n, "grid"));
     const manual = here.filter(([, n]) => n.placement === "manual").map(([id, n]) => renderNode(ctx, id, n, "page"));
-    return `<main class="ms-page" data-page="${p}" data-scene-id="${escapeHtml(scene.id)}" data-style="${escapeHtml(style.id)}" data-unit="${scene.canvas.unit}">\n<div class="ms-grid">${auto.join("")}</div>\n${manual.join("")}\n</main>`;
+    return `<main class="ms-page" data-page="${p}" data-scene-id="${escapeHtml(scene.id)}" data-style="${escapeHtml(style.id)}" data-unit="${scene.canvas.unit}">\n${decor}<div class="ms-grid">${auto.join("")}</div>\n${manual.join("")}\n</main>`;
   });
 
   return [
@@ -116,10 +120,13 @@ function renderNode(ctx: Ctx, id: string, node: SceneNode, container: Container)
     case "shape":
       inner = `<div class="ms-shape ms-fill-${node.fill}${node.shape === "ellipse" ? " ms-ellipse" : ""}"></div>`;
       break;
-    case "divider":
+    case "divider": {
       classes.push(`ms-divider--${node.orientation}`);
-      inner = "";
+      const motif = node.orientation === "horizontal" ? dividerMotif(ctx.scene.decor?.divider ?? autoDivider(ctx.style.id)) : "";
+      if (motif) classes.push("ms-divider--orn");
+      inner = motif ? `<span class="ms-orn">${motif}</span>` : "";
       break;
+    }
     case "group": {
       const u = ctx.scene.canvas.unit;
       const children = node.children.map((childId) => renderNode(ctx, childId, ctx.scene.nodes[childId]!, "group")).join("");
@@ -162,7 +169,8 @@ function renderNode(ctx: Ctx, id: string, node: SceneNode, container: Container)
     const tag = node.role === "display" ? "h1" : node.role === "heading" ? "h2" : "p";
     const issue = text ? "" : ` data-issue="empty-binding"`;
     const tone = node.tone === "accent" || node.tone === "paper" ? ` ms-tone-${node.tone}` : "";
-    return `<${tag} class="${classes.join(" ")} ms-role-${node.role} ms-align-${node.align}${tone}" ${attrs(id, node, style)}${issue}><span class="ms-inner">${textHtml(text)}</span></${tag}>`;
+    const mark = text ? iconHtml(boundIcon(ctx.menu, node.bind)) : "";
+    return `<${tag} class="${classes.join(" ")} ms-role-${node.role} ms-align-${node.align}${tone}" ${attrs(id, node, style)}${issue}><span class="ms-inner">${mark}${textHtml(text)}</span></${tag}>`;
   }
   if (node.type === "stat" && node.fit) {
     style += `;font-size:clamp(${num(node.fit.minPt)}pt, ${pt(ctx.style.roles.display.sizePt)}, ${num(node.fit.maxPt)}pt)`;
@@ -184,7 +192,7 @@ function renderFigure(ctx: Ctx, node: FigureNode, block: Block): string {
   const title = (text: string | undefined) => (text && node.type !== "stat" && node.showTitle ? `<p class="ms-fig-title">${textHtml(text)}</p>` : "");
   switch (block.type) {
     case "stat":
-      return `<span class="ms-stat-value">${textHtml(block.value)}</span><span class="ms-stat-label">${textHtml(block.text)}</span>`;
+      return `<span class="ms-stat-value">${textHtml(block.value)}</span><span class="ms-stat-label">${iconHtml(blockIcon(block))}${textHtml(block.text)}</span>`;
     case "chart": {
       const locale = ctx.menu.currency === "INR" ? "en-IN" : "en-GB";
       const printed = block.rows.map((r) => r.shown ?? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(r.value));
@@ -279,7 +287,7 @@ function renderItemList(ctx: Ctx, node: NodeOf<"item-list">): string {
     listStyle += `${listStyle ? ";" : ""}--ms-pcol:${widest + 0.5}ch`;
     head = `<span class="ms-item-price ms-price-head" aria-hidden="true">${shared.map((l) => `<span class="ms-price-col ms-price-label">${textHtml(l)}</span>`).join("")}</span>`;
   }
-  const heading = node.showHeading || head ? `<h3 class="ms-list-title${head ? " ms-list-title--cols" : ""}"${listStyle.includes("--ms-pcol") ? ` style="--ms-pcol:${listStyle.split("--ms-pcol:")[1]}"` : ""}>${node.showHeading ? `<span>${textHtml(section.name)}</span>` : "<span></span>"}${head}</h3>` : "";
+  const heading = node.showHeading || head ? `<h3 class="ms-list-title${head ? " ms-list-title--cols" : ""}"${listStyle.includes("--ms-pcol") ? ` style="--ms-pcol:${listStyle.split("--ms-pcol:")[1]}"` : ""}>${node.showHeading ? `<span>${iconHtml(sectionIcon(section.icon))}${textHtml(section.name)}</span>` : "<span></span>"}${head}</h3>` : "";
   const style = listStyle ? ` style="${listStyle}"` : "";
   // Dishes the owner gave no heading still need to read as their own group, not more of the
   // section above: a short rule stands where a heading would.
@@ -336,6 +344,23 @@ function renderItem(ctx: Ctx, itemId: string, item: Item, priceColumns = false):
 const JOINING_SCRIPT = /[\p{sc=Deva}\p{sc=Beng}\p{sc=Guru}\p{sc=Gujr}\p{sc=Orya}\p{sc=Taml}\p{sc=Telu}\p{sc=Knda}\p{sc=Mlym}\p{sc=Sinh}\p{sc=Thai}\p{sc=Arab}][\p{sc=Deva}\p{sc=Beng}\p{sc=Guru}\p{sc=Gujr}\p{sc=Orya}\p{sc=Taml}\p{sc=Telu}\p{sc=Knda}\p{sc=Mlym}\p{sc=Sinh}\p{sc=Thai}\p{sc=Arab}\p{M}\u200C\u200D]*/gu;
 
 /** Escaped text, with runs of joining scripts wrapped so the style's tracking does not break them. */
+/** The icon of the block a text binding reads from ("content:/blocks/<id>/text"), if it has one. */
+function boundIcon(menu: MenuDocument, bind: string): IconChoice | undefined {
+  const m = /^(?:content|menu):\/blocks\/([^/]+)\/text$/.exec(bind);
+  const block = m ? menu.blocks[m[1]!.replace(/~1/g, "/").replace(/~0/g, "~")] : undefined;
+  return block && "text" in block ? blockIcon(block as Parameters<typeof blockIcon>[0]) : undefined;
+}
+
+/** A section shows an icon only when the owner chose one. */
+function sectionIcon(icon: IconChoice | undefined): IconChoice | undefined {
+  return icon === "none" ? undefined : icon;
+}
+
+/** A small line icon drawn in the accent, sized to the text beside it. */
+function iconHtml(name: IconChoice | undefined): string {
+  return name && name !== "none" ? `<span class="ms-icon">${iconSvg(name)}</span>` : "";
+}
+
 export function textHtml(text: string): string {
   // A web address prints without its scheme, and breaks only after a slash, never mid-word.
   const parts = text.split(/(https?:\/\/\S+)/);

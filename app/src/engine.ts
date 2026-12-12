@@ -13,3 +13,6 @@ export type { Project, ProjectIssue, ContentAction } from '../../engine/src/proj
 export type { EditorAction } from '../../engine/src/project/editor'
 export { focusOf, focusLabel, suggestionsFor, type FocusPart } from '../../engine/src/project/focus'
 export type { Brief } from '../../engine/src/brief/schema'
+export { ICON_NAMES, blockIcon, sectionIconFor, type IconName, type IconChoice } from '../../engine/src/assets/icon-names'
+export { iconSvg } from '../../engine/src/assets/icons'
+export { DECOR_IDS, DECOR_NAMES, DIVIDER_ORNAMENTS, DIVIDER_NAMES, autoDecor, autoDivider, decorSvg, type DecorId, type DividerOrnament } from '../../engine/src/assets/ornaments'

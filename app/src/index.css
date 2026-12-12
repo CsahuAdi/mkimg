@@ -247,3 +247,43 @@ textarea.input.dropping { border-color: var(--blue); background: var(--info); }
 .suggest { border: 1px solid var(--border); background: var(--panel); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--text-2); cursor: pointer; }
 .suggest:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
 .suggest:disabled { opacity: 0.5; cursor: default; }
+
+/* Pictures, before the design is made */
+.pictures-drop { max-width: 640px; padding: 28px 16px; }
+.own-thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 0; max-width: 640px; }
+.own-thumbs figure { position: relative; margin: 0; width: 96px; height: 96px; border-radius: 8px; overflow: hidden; background: var(--panel); }
+.own-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.own-remove { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: #000a; color: #fff; cursor: pointer; line-height: 1; }
+.own-loading { display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted, #777); }
+.picture-subject { display: flex; flex-direction: column; gap: 6px; margin: 18px 0 0; max-width: 640px; font-size: 13px; }
+.picture-subject input { padding: 8px 10px; border: 1px solid #cfccc5; border-radius: 8px; font: inherit; }
+.picture-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 18px 0 8px; }
+.picture-rules { max-width: 640px; }
+.btn-link { background: none; border: 0; text-decoration: underline; color: inherit; cursor: pointer; padding: 8px 6px; }
+.btn-link:disabled { opacity: .5; cursor: default; }
+
+/* Icons: a small button in a line's head, opening the set in a grid. */
+.icon-pick { position: relative; display: inline-flex; }
+.icon-button { border: 0; background: none; cursor: pointer; padding: 2px 4px; color: var(--text-3); display: inline-flex; align-items: center; border-radius: 4px; }
+.icon-button.set { color: var(--ink); }
+.icon-button:hover { background: var(--track); }
+.icon-add { font-size: 13px; line-height: 1; visibility: hidden; }
+.line-head:hover .icon-add, .section-head:hover .icon-add, .block-row:hover .icon-add, .icon-button:focus-visible .icon-add { visibility: visible; }
+.icon-glyph { display: inline-flex; width: 15px; height: 15px; }
+.icon-glyph svg { width: 100%; height: 100%; }
+.icon-menu { position: absolute; z-index: 20; right: 0; top: calc(100% + 4px); width: 268px; max-height: 300px; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px #0002; padding: 8px; }
+.icon-menu-modes { display: flex; gap: 6px; margin-bottom: 8px; }
+.icon-menu-modes button { flex: 1; font-size: 12px; padding: 4px 6px; border: 1px solid var(--border); background: none; border-radius: 6px; cursor: pointer; }
+.icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.icon-grid button { border: 0; background: none; padding: 5px; border-radius: 5px; cursor: pointer; color: var(--text-2); display: flex; justify-content: center; }
+.icon-grid button:hover { background: var(--track); }
+.icon-menu .on { background: var(--info); outline: 1px solid var(--blue); }
+
+/* Ornament swatches: the page decor drawn small, in the design's own colours. */
+.decor-swatch span { display: block; width: 100%; height: 100%; }
+.decor-swatch svg { display: block; width: 100%; height: 100%; }
+.decor-swatch .a { fill: var(--ms-accent); }
+.decor-swatch .m { fill: color-mix(in srgb, var(--ms-accent) 45%, var(--ms-paper)); }
+.decor-swatch .r { fill: color-mix(in srgb, var(--ms-ink) 28%, var(--ms-paper)); }
+.decor-swatch .s { fill: none; stroke: var(--ms-accent); }
+.decor-swatch .sm { fill: none; stroke: color-mix(in srgb, var(--ms-accent) 50%, var(--ms-paper)); }

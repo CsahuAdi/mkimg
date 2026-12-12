@@ -500,11 +500,17 @@ function measureInPage(args: {
     if (problems.length) issues.push({ kind: "chart-misdrawn", nodeId: owner, detail: problems.join("; ") });
   }
 
-  for (const family of families) {
-    if (!document.fonts.check(`16px "${family}"`)) {
-      issues.push({ kind: "font-not-loaded", detail: `Font "${family}" did not load` });
-    }
+  // Only the faces text is set in: a page that uses Inter at 500 and 600 never loads its 400.
+  const faces = new Map<string, string>();
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-node-id], [data-node-id] *"))) {
+    if (!Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim())) continue;
+    const cs = getComputedStyle(el);
+    const family = cs.fontFamily.split(",")[0]!.trim().replace(/^["']|["']$/g, "");
+    if (families.includes(family)) faces.set(`${cs.fontStyle} ${cs.fontWeight} 16px "${family}"`, family);
   }
+  const failed = new Set<string>();
+  for (const [face, family] of faces) if (!document.fonts.check(face)) failed.add(family);
+  for (const family of failed) issues.push({ kind: "font-not-loaded", detail: `Font "${family}" did not load` });
 
   // Fill: placed lists and the column groups holding them, content height over the height given.
   let fill: number | undefined;

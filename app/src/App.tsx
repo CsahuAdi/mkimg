@@ -3,10 +3,11 @@ import { api, type Meta, type ProjectView } from './api'
 import type { Brief, ContentKind } from './engine'
 import { Home } from './screens/Home'
 import { PickLook } from './screens/PickLook'
+import { Pictures } from './screens/Pictures'
 import { Start } from './screens/Start'
 import { Workspace } from './workspace/Workspace'
 
-type Route = { screen: 'home' } | { screen: 'start'; kind?: ContentKind } | { screen: 'look'; brief: Brief } | { screen: 'project'; id: string; view?: ProjectView }
+type Route = { screen: 'home' } | { screen: 'start'; kind?: ContentKind } | { screen: 'look'; brief: Brief } | { screen: 'pictures'; brief: Brief; style: string; ai: boolean } | { screen: 'project'; id: string; view?: ProjectView }
 
 const fromHash = (): Route => {
   const id = location.hash.match(/^#\/p\/([\w-]+)/)?.[1]
@@ -58,7 +59,9 @@ export function App() {
     case 'start':
       return <Start key={route.kind ?? ''} meta={meta} kind={route.kind} onHome={() => go({ screen: 'home' }, '#/')} onNext={(brief) => setRoute({ screen: 'look', brief })} />
     case 'look':
-      return <PickLook meta={meta} brief={route.brief} onHome={() => go({ screen: 'home' }, '#/')} onBack={() => setRoute({ screen: 'start' })} onCreated={open} />
+      return <PickLook meta={meta} brief={route.brief} onHome={() => go({ screen: 'home' }, '#/')} onBack={() => setRoute({ screen: 'start' })} onNext={(c) => setRoute({ screen: 'pictures', brief: route.brief, ...c })} />
+    case 'pictures':
+      return <Pictures meta={meta} brief={route.brief} style={route.style} ai={route.ai} onHome={() => go({ screen: 'home' }, '#/')} onBack={() => setRoute({ screen: 'look', brief: route.brief })} onCreated={open} />
     case 'project':
       return route.view ? <Workspace key={route.id} meta={meta} initial={route.view} onHome={() => go({ screen: 'home' }, '#/')} /> : null
   }

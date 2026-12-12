@@ -10,8 +10,8 @@ export function Logo(props: { onClick?: () => void }) {
 }
 
 /** The setup frame: logo and the three-step bar. */
-export function Onboarding(props: { step?: 1 | 2; onHome: () => void; children: ReactNode }) {
-  const steps = ['Your content', 'Pick a look', 'Edit and publish']
+export function Onboarding(props: { step?: 1 | 2 | 3; onHome: () => void; children: ReactNode }) {
+  const steps = ['Your content', 'Pick a look', 'Pictures', 'Edit and publish']
   return (
     <div className="onboard">
       <header className="onboard-head">

@@ -37,7 +37,7 @@ afterAll(async () => {
 
 /** One drafted action, with every field the model must send. */
 function act(fields: Partial<EditDraft["actions"][number]> & { type: EditDraft["actions"][number]["type"] }): EditDraft["actions"][number] {
-  return { ask: 0, target: null, text: null, line: null, after: null, position: null, section: null, prices: [], available: null, diet: null, notes: [], kind: null, format: null, style: null, paper: null, ink: null, accent: null, layout: null, pages: null, ...fields };
+  return { ask: 0, target: null, text: null, line: null, after: null, position: null, section: null, prices: [], available: null, diet: null, notes: [], kind: null, format: null, style: null, paper: null, ink: null, accent: null, layout: null, pages: null, icon: null, ornament: null, divider: null, ...fields };
 }
 const line = (fields: Partial<NonNullable<EditDraft["actions"][number]["line"]>> & { type: NonNullable<EditDraft["actions"][number]["line"]>["type"] }) => ({
   text: "",
@@ -141,6 +141,28 @@ describe("asking for a change", () => {
     expect(bad.errors.join("\n")).toMatch(/diet mark only when the owner gives it/);
     expect(bad.errors.join("\n")).toMatch(/set-layout needs layout/);
   }, 60_000);
+
+  it("sets an icon only when the owner asks about icons", () => {
+    const ctx = ctxOf(poster);
+    const phone = draft([act({ type: "set-icon", target: "emergency", icon: "phone" })]);
+    const asked = "Put a phone icon on the emergency line";
+    expect(checkEdit(phone, ctx, asked, source(asked)).actions).toEqual([{ type: "set-block-icon", block: "emergency", icon: "phone" }]);
+    const hide = checkEdit(draft([act({ type: "set-icon", target: "when", icon: "none" })]), ctx, "No icon on the date", source(""));
+    expect(hide.actions).toEqual([{ type: "set-block-icon", block: "when", icon: "none" }]);
+    // Not asked: the icons stay as they are.
+    const unasked = checkEdit(phone, ctx, "Make the headline bigger", source(""));
+    expect(unasked.actions).toEqual([]);
+    expect(unasked.kept).toContain("Kept the icons");
+  });
+
+  it("sets ornaments by name, and sends an unknown one back", () => {
+    const ctx = ctxOf(poster);
+    const ok = checkEdit(draft([act({ type: "set-ornaments", ornament: "Frame", divider: "automatic" })]), ctx, "Put a frame around it", source(""));
+    expect(ok.actions).toEqual([{ type: "set-decor", page: "frame", divider: null }]);
+    expect(describeChanges(ok.actions, ctx.menu)).toEqual(["Put a frame around the page and gave the dividers the style's own look"]);
+    const bad = checkEdit(draft([act({ type: "set-ornaments", ornament: "balloons" })]), ctx, "Add balloons", source(""));
+    expect(bad.errors[0]).toMatch(/no page ornament "balloons"/);
+  });
 
   it("answers in words when nothing can be done, and changes nothing", async () => {
     const e = new ProjectEditor(browser, structuredClone(poster));

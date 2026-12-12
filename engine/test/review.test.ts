@@ -17,7 +17,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const noNotes: CritiqueOutput = { issues: [] };
+const noNotes: CritiqueOutput = { verdict: "ready", issues: [] };
 const fix = (actions: FixOutput["actions"], unresolved: FixOutput["unresolved"] = []): FixOutput => ({ actions, unresolved });
 const moveMainsBack = { action: "move" as const, nodeId: "mains", cols: { first: 1, last: 6 }, rows: { first: 6, last: 8 } };
 
@@ -79,6 +79,7 @@ describe("reviewScene", () => {
   it("acts on the critic's major points, not its minor ones", { timeout: 90_000 }, async () => {
     const { menu, scene } = await fixture("spice-route", "table-tent");
     const notes: CritiqueOutput = {
+      verdict: "needs-work",
       issues: [
         { nodeId: "title", category: "hierarchy", severity: "major", problem: "The name is crowded by the label above it.", suggestion: "Give the title another row." },
         { nodeId: "qr", category: "alignment", severity: "minor", problem: "The QR code sits a touch high.", suggestion: "Align it to the notes." },

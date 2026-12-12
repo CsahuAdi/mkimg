@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { HexColor, HistoryEntry, Id } from "./common";
+import { DECOR_IDS, DIVIDER_ORNAMENTS } from "../assets/ornaments";
 
 export const Canvas = z.object({
   w: z.number().positive(),
@@ -244,6 +245,8 @@ export const Scene = z
     /** What the owner chose for this format's layout. Laying it out again, after a content change, keeps it. */
     chosen: z.object({ composition: z.string().min(1).optional(), pages: z.int().min(1).max(10).optional() }).strict().optional(),
     style: StyleRef,
+    /** Ornaments the owner chose for every format: the page decor and the dividers' motif. Left out, rules choose. */
+    decor: z.object({ page: z.enum(DECOR_IDS).optional(), divider: z.enum(DIVIDER_ORNAMENTS).optional() }).strict().optional(),
     assets: z.record(Id, Asset).default({}),
     nodes: z.record(Id, SceneNode),
     history: z.array(HistoryEntry).default([]),

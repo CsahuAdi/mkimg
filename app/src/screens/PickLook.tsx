@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, type Meta, type ProjectView } from '../api'
+import { api, type Meta } from '../api'
 import { buildScene, defaultPlan, getStyle, Scene, type Brief } from '../engine'
 import { pagePx, ScenePreview } from '../ScenePreview'
 import { Onboarding } from './Onboarding'
@@ -14,12 +14,10 @@ const BLURBS: Record<string, string> = {
  * Screen 2: each style previewed with the owner's own menu. The previews use the rule-based
  * layout at the style's own sizes, built in the browser, so they appear at once and cost nothing.
  */
-export function PickLook(props: { meta: Meta; brief: Brief; onBack: () => void; onCreated: (view: ProjectView) => void; onHome: () => void }) {
+export function PickLook(props: { meta: Meta; brief: Brief; onBack: () => void; onNext: (choice: { style: string; ai: boolean }) => void; onHome: () => void }) {
   const { brief } = props
   const [style, setStyle] = useState<string>(brief.style)
   const [ai, setAi] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
   const format = brief.formats.includes('a4') ? 'a4' : brief.formats[0]!
 
   const previews = useMemo(() => {
@@ -46,18 +44,8 @@ export function PickLook(props: { meta: Meta; brief: Brief; onBack: () => void; 
     }
   }, [brief, format])
 
-  const create = async () => {
-    setBusy(true)
-    setError(undefined)
-    try {
-      // What the content came from goes with it, so later changes asked for in words are checked against it.
-      const source = { text: brief.input ?? '', pages: (brief.sources ?? []).map((s) => ({ title: s.title, url: s.url, content: s.content ?? '' })), requests: brief.requests ?? [] }
-      props.onCreated(await api.create({ menu: brief.menu, formats: brief.formats, style, ai, source, ...(brief.menuUrl ? { menuUrl: brief.menuUrl } : {}), ...(brief.picture ? { picture: brief.picture } : {}) }))
-    } catch (err) {
-      setError((err as Error).message)
-      setBusy(false)
-    }
-  }
+  // Pictures come next; the design is made once the owner has chosen how it gets them.
+  const create = () => props.onNext({ style, ai })
 
   const styleName = props.meta.styles.find((s) => s.id === style)?.name ?? style
   return (
@@ -81,17 +69,16 @@ export function PickLook(props: { meta: Meta; brief: Brief; onBack: () => void; 
       </div>
       <label className="toggle" style={{ marginBottom: 18 }}>
         <input type="checkbox" checked={ai} disabled={!props.meta.ai} onChange={(e) => setAi(e.target.checked)} />
-        Let the AI plan and review each layout <span className="faint">(slower: a few Gemini requests per format)</span>
+        Let the AI plan each layout <span className="faint">(slower: a few Gemini requests per format)</span>
       </label>
       <div style={{ display: 'flex', gap: 12 }}>
-        <button className="btn btn-big" onClick={props.onBack} disabled={busy}>
+        <button className="btn btn-big" onClick={props.onBack}>
           Back
         </button>
-        <button className="btn btn-primary btn-big" onClick={create} disabled={busy}>
-          {busy ? `Designing ${brief.formats.length} formats…` : `Use ${styleName}`}
+        <button className="btn btn-primary btn-big" onClick={create}>
+          Use ${styleName}
         </button>
       </div>
-      {error && <div className="error" style={{ marginTop: 16 }}>{error}</div>}
     </Onboarding>
   )
 }

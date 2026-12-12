@@ -2,7 +2,7 @@ import * as z from "zod";
 import { slug } from "../brief/parser";
 import { EditRejected } from "../patch/apply";
 import { KINDS } from "../kinds";
-import { Block, ContentKind, Diet, Id, MenuDocument, PatchOp, Price, Scene } from "../schema";
+import { Block, ContentKind, Diet, IconChoice, Id, MenuDocument, PatchOp, Price, Scene } from "../schema";
 
 /** What the checker found on one format, as the editor shows it: flagged, never silently fixed. */
 export const ProjectIssue = z.object({
@@ -91,6 +91,10 @@ export const ContentAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set-block-text"), block: Id, text: z.string().trim().min(1) }),
   /** A call to action's link, which its QR codes follow; null removes the link and the QR codes. */
   z.object({ type: z.literal("set-block-url"), block: Id, url: z.url().nullable() }),
+  /** The small icon before a line or figure label: a name, "none" to hide it, null to let the rules choose. */
+  z.object({ type: z.literal("set-block-icon"), block: Id, icon: IconChoice.nullable() }),
+  /** The icon beside a section heading: a name, or null (or "none") for no icon. */
+  z.object({ type: z.literal("set-section-icon"), section: Id, icon: IconChoice.nullable() }),
   /**
    * A whole block: a stat's number, a chart's rows, the steps, a table's cells. It may change type
    * too (stats into a chart, a body line into fine print), which lays the design out again.
@@ -116,6 +120,9 @@ export const ContentAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("move-item"), item: Id, section: Id, to: z.int().min(0).optional() }),
 ]);
 export type ContentAction = z.infer<typeof ContentAction>;
+
+/** The blocks that can carry an icon. */
+const ICON_HOLDERS = new Set(["text", "when", "place", "cta", "stat"]);
 
 /** The patch for one content action, checked against the menu it applies to. */
 export function contentOps(menu: MenuDocument, action: ContentAction): PatchOp[] {
@@ -143,6 +150,21 @@ export function contentOps(menu: MenuDocument, action: ContentAction): PatchOp[]
       return [{ op: item!.diet ? "replace" : "add", path: `/items/${action.item}/diet`, value: action.diet }];
     case "set-title":
       return [{ op: "replace", path: "/title", value: action.title }, ...(menu.titleUnset ? [{ op: "remove" as const, path: "/titleUnset" }] : [])];
+    case "set-block-icon": {
+      const block = menu.blocks[action.block];
+      if (!block) throw new EditRejected(`No line "${action.block}"`);
+      if (!ICON_HOLDERS.has(block.type)) throw new EditRejected(`A ${block.type} has no icon; lines, dates, places, calls to action and figures do`);
+      const had = (block as { icon?: string }).icon !== undefined;
+      if (action.icon === null) return had ? [{ op: "remove", path: `/blocks/${action.block}/icon` }] : [];
+      return [{ op: had ? "replace" : "add", path: `/blocks/${action.block}/icon`, value: action.icon }];
+    }
+    case "set-section-icon": {
+      const section = menu.sections[action.section];
+      if (!section) throw new EditRejected(`No section "${action.section}"`);
+      const icon = action.icon === "none" ? null : action.icon;
+      if (icon === null) return section.icon ? [{ op: "remove", path: `/sections/${action.section}/icon` }] : [];
+      return [{ op: section.icon ? "replace" : "add", path: `/sections/${action.section}/icon`, value: icon }];
+    }
     case "set-block-text":
       if (!menu.blocks[action.block]) throw new EditRejected(`No line "${action.block}"`);
       return [{ op: "replace", path: `/blocks/${action.block}/text`, value: action.text }];

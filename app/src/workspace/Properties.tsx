@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { assetUrl, type Meta } from '../api'
 import { LAYOUT_NAMES, nodeName } from '../describe'
+import { autoDecor, autoDivider, DECOR_IDS, DECOR_NAMES, decorSvg, DIVIDER_NAMES, DIVIDER_ORNAMENTS, type DecorId, type DividerOrnament } from '../engine'
 import { checkPlan, compositionsFor, defaultPlan, describeSnapped, getStyle, isBackgroundNode, kindOf, type CompositionId, patternSvg, storeId, svgDataUrl, type Asset, type EditorAction, type PatternId, type Project, type Rect, type Scene } from '../engine'
 import { ImagePicker } from './ImagePicker'
 
@@ -39,6 +40,7 @@ export function Properties(props: {
           <Layout project={props.project} scene={scene} act={props.act} />
           <Colours project={props.project} scene={scene} act={props.act} />
           <Background meta={props.meta} project={props.project} scene={scene} act={props.act} />
+          <Ornaments project={props.project} scene={scene} act={props.act} />
         </div>
       </aside>
     )
@@ -321,6 +323,68 @@ function swatch(id: PatternId, palette: { paper: string; ink: string; accent: st
 }
 
 /** A background behind every page of every format: a pattern in the design's colours, or an image under a wash. */
+/** Ornaments drawn in the page's colours: a decor in the margin of every page, and the dividers' motif. */
+function Ornaments(props: { project: Project; scene: Scene; act: (a: EditorAction) => void }) {
+  const { scene, project } = props
+  const style = getStyle(scene.style.id)
+  const palette = { ...style.palette, ...scene.style.overrides }
+  const ruled = autoDecor(project.menu)
+  const page = scene.decor?.page ?? ruled
+  const divider = scene.decor?.divider
+  const hasDivider = Object.values(project.scenes).some((s) => Object.values(s.nodes).some((n) => n.type === 'divider' && n.orientation === 'horizontal'))
+  const vars = { '--ms-paper': palette.paper, '--ms-accent': palette.accent, '--ms-ink': palette.ink, background: palette.paper } as React.CSSProperties
+  return (
+    <div>
+      <div className="label" style={{ marginBottom: 8 }}>
+        Ornaments
+      </div>
+      <div className="swatches" role="group" aria-label="Page ornament">
+        {DECOR_IDS.map((id: DecorId) => (
+          <button
+            key={id}
+            className={`swatch${id === 'none' ? ' swatch-none' : ' decor-swatch'}`}
+            aria-pressed={page === id}
+            title={`${DECOR_NAMES[id]}${id === ruled && !scene.decor?.page ? ' (chosen for this design)' : ''}`}
+            style={id === 'none' ? undefined : vars}
+            onClick={() => page !== id && props.act({ type: 'set-decor', page: id })}
+          >
+            {id === 'none' ? 'None' : <span dangerouslySetInnerHTML={{ __html: decorSvg(id, scene.canvas.w, scene.canvas.h, scene.canvas.grid.margin * 1.6) }} />}
+          </button>
+        ))}
+      </div>
+      <p className="faint" style={{ fontSize: 13, marginTop: 8 }}>
+        {scene.decor?.page ? (
+          <button className="link" onClick={() => props.act({ type: 'set-decor', page: null })}>
+            Let the design choose
+          </button>
+        ) : (
+          'In the margin of every page, in your colours. Chosen for this design until you pick one.'
+        )}
+      </p>
+      {hasDivider && (
+        <>
+          <div className="label" style={{ margin: "14px 0 8px" }}>
+            Dividers
+          </div>
+          <select
+            className="input"
+            aria-label="Divider ornament"
+            value={divider ?? 'auto'}
+            onChange={(e) => props.act({ type: 'set-decor', divider: e.target.value === 'auto' ? null : (e.target.value as DividerOrnament) })}
+          >
+            <option value="auto">Style's own ({DIVIDER_NAMES[autoDivider(scene.style.id)].toLowerCase()})</option>
+            {DIVIDER_ORNAMENTS.map((d) => (
+              <option key={d} value={d}>
+                {DIVIDER_NAMES[d]}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+    </div>
+  )
+}
+
 function Background(props: { meta: Meta; project: Project; scene: Scene; act: (a: EditorAction) => void }) {
   const { scene } = props
   const [picking, setPicking] = useState(false)

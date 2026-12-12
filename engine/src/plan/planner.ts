@@ -97,6 +97,8 @@ export async function planScene(args: {
   pages?: number;
   /** The owner chose the composition: every plan tried uses it. */
   composition?: CompositionId;
+  /** The owner wants no photo: every plan tried has no photo slot. */
+  noPhoto?: boolean;
 }): Promise<PlanResult> {
   const { browser, brief, format } = args;
   const styleId = args.style ?? brief.style;
@@ -112,6 +114,14 @@ export async function planScene(args: {
       // Another composition takes its own photo sizes; the chosen one's largest is the default.
       const heroes = COMPOSITIONS[args.composition].heroes;
       out = { ...out, composition: args.composition, hero: heroes.includes(out.hero) ? out.hero : heroes[0]! };
+    }
+    if (args.noPhoto && out.hero !== "none") {
+      // Without a photo, a composition built around one gives way to the nearest one built without. A
+      // format with none (a square menu post) keeps the smallest slot, which the owner's pattern fills.
+      const bare = COMPOSITIONS[out.composition].heroes.includes("none")
+        ? out.composition
+        : compositionsFor(format, styleId, kindOf(brief.menu).layout).find((id) => COMPOSITIONS[id].heroes.includes("none"));
+      out = bare ? { ...out, composition: bare, hero: "none" } : { ...out, hero: COMPOSITIONS[out.composition].heroes[0]! };
     }
     return out;
   };
